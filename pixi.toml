@@ -5,9 +5,19 @@
 # `exclude-newer` enforces the release-age cooldown at solve time.
 
 [workspace]
-channels = ["https://conda.anaconda.org/diracgrid", "https://conda.anaconda.org/conda-forge"]
+channels = [
+  "diracgrid",
+  "conda-forge",
+]
 platforms = ["linux-64"]
-exclude-newer = "7d"
+# Require a pixi new enough for the exclude-newer table below (added in 0.84.0).
+requires-pixi = ">=0.84.0"
+
+# Supply-chain cooldown: when (re)solving, skip conda and PyPI releases newer
+# than 7 days, matching the 7-day Renovate minimum-release-age. To fast-track
+# a reviewed release (e.g. a CVE fix), add an exemption below (conda).
+[workspace.exclude-newer]
+cutoff = "7d"
 
 [feature.py311.dependencies]
 python = "3.11.*"
@@ -86,7 +96,7 @@ pytest-rerunfailures = "*"
 setuptools-scm = "*"
 typer = "*"
 pygments = ">=1.5"
-sphinx = "<9.0.0"
+sphinx = "<9.2.1"
 graphviz = "*"
 sphinx_rtd_theme = "*"
 sphinx-design = "*"

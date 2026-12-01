@@ -24,9 +24,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
-      - uses: pre-commit-ci/lite-action@062bca0919bc9d6e66755cc05074b70c77e111fc # v1.2.0
-        if: always()
+      # Not pre-commit/action: it calls actions/cache by tag, which the organization policy rejects.
+      - name: Install pre-commit
+        run: pip install pre-commit==4.7.0
+      - name: Run pre-commit
+        run: pre-commit run --all-files --show-diff-on-failure --color=always
 
   shellcheck:
     name: shellcheck
@@ -220,3 +222,17 @@ jobs:
             diracx-cli
       - name: Run pytest
         run: cd diracx && pixi run pytest-diracx-all-one-by-one
+
+  # The one check the branch ruleset requires: its name does not change with the matrices above.
+  basic-ok:
+    name: basic-ok
+    if: always()
+    needs: [pre-commit, shellcheck, pycodestyle, check, check-py314]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "${RESULTS}"
+          [[ ! "${RESULTS}" =~ failure|cancelled ]]
