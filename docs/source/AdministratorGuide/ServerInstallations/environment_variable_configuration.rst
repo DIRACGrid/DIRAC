@@ -25,11 +25,6 @@ DIRAC_DISABLE_GCONFIG_REFRESH
 DIRAC_FEWER_CFG_LOCKS
   If ``true`` or ``yes`` or ``on`` or ``1`` or ``y`` or ``t``, DIRAC will reduce the number of locks used when accessing the CS for better performance (default, ``no``).
 
-DIRAC_JDL_REGEX_PARSING
-  If ``true`` or ``yes``, JDLs are parsed with a regex based parser, which is linear in the size of the JDL instead of
-  quadratic, which matters for jobs with many input files (default, ``no``). It is read once, when the process starts.
-  This variable will be removed once the new parser becomes the only one.
-
 DIRAC_GFAL_GRIDFTP_ENABLE_IPV6
   If set to ``false`` or ``no``, disable IPv6 for the GRIDFTP plugin (default true).
   See the information in the :ref:`resourcesStorageElement` page.
