@@ -19,6 +19,48 @@ from DIRAC.ResourceStatusSystem.Client.RssReadAdapter import get_resource_rss_st
 gLogger.setLevel("DEBUG")
 
 
+class MockStatus:
+    """Mock status object that mimics diracx client models with additional_properties."""
+
+    def __init__(self, allowed: bool, reason: str | None = None, warnings: str | None = None):
+        self.additional_properties = {"allowed": allowed}
+        if reason:
+            self.additional_properties["reason"] = reason
+        if warnings:
+            self.additional_properties["warnings"] = warnings
+
+
+class MockStorageElementStatus:
+    """Mock StorageElementStatus that mimics diracx.client.models."""
+
+    def __init__(self, read, write, check, remove):
+        self.read = read
+        self.write = write
+        self.check = check
+        self.remove = remove
+
+
+class MockComputeElementStatus:
+    """Mock ComputeElementStatus that mimics diracx.client.models."""
+
+    def __init__(self, all):
+        self.all = all
+
+
+class MockFTSStatus:
+    """Mock FTSStatus that mimics diracx.client.models."""
+
+    def __init__(self, all):
+        self.all = all
+
+
+class MockSiteStatus:
+    """Mock SiteStatus that mimics diracx.client.models."""
+
+    def __init__(self, all):
+        self.all = all
+
+
 class TestRssReadAdapter:
     """Tests for the RSS Read Adapter."""
 
@@ -29,41 +71,29 @@ class TestRssReadAdapter:
         mock_client = MagicMock()
         mock_diracx_client.return_value.__enter__.return_value = mock_client
 
-        # Mock response from diracx RSS API
-        mock_response = {
-            "CERN-EOS": {
-                "read": {"allowed": True},
-                "write": {"allowed": True, "warnings": "Degraded"},
-                "check": {"allowed": False, "reason": "Banned"},
-                "remove": {"allowed": True},
-            },
-            "CERN-CASTOR": {
-                "read": {"allowed": True},
-                "write": {"allowed": False, "reason": "Error"},
-                "check": {"allowed": True},
-                "remove": {"allowed": True},
-            },
+        # Create mock responses
+        mock_client.rss.get_storage_status.return_value = {
+            "CERN-EOS": MockStorageElementStatus(
+                read=MockStatus(allowed=True),
+                write=MockStatus(allowed=True, warnings="Degraded"),
+                check=MockStatus(allowed=False, reason="Banned"),
+                remove=MockStatus(allowed=True),
+            ),
+            "CERN-CASTOR": MockStorageElementStatus(
+                read=MockStatus(allowed=True),
+                write=MockStatus(allowed=False, reason="Error"),
+                check=MockStatus(allowed=True),
+                remove=MockStatus(allowed=True),
+            ),
         }
-
-        # Convert mock response to proper diracx models
-        from diracx.core.models.rss import StorageElementStatus, AllowedStatus, BannedStatus
-
-        proper_response = {}
-        for se_name, status_dict in mock_response.items():
-            proper_response[se_name] = StorageElementStatus(
-                read=AllowedStatus(allowed=True)
-                if status_dict["read"]["allowed"]
-                else BannedStatus(allowed=False, reason="Unknown"),
-                write=AllowedStatus(allowed=True, warnings=status_dict["write"].get("warnings"))
-                if status_dict["write"]["allowed"]
-                else BannedStatus(allowed=False, reason=status_dict["write"].get("reason", "Unknown")),
-                check=BannedStatus(allowed=False, reason=status_dict["check"].get("reason", "Unknown")),
-                remove=AllowedStatus(allowed=True)
-                if status_dict["remove"]["allowed"]
-                else BannedStatus(allowed=False, reason="Unknown"),
-            )
-
-        mock_client.rss.get_storage_status.return_value = proper_response
+        mock_client.rss.get_compute_status.return_value = {
+            "CE1.example.com": MockComputeElementStatus(all=MockStatus(allowed=True)),
+            "CE2.example.com": MockComputeElementStatus(all=MockStatus(allowed=False, reason="Probing")),
+        }
+        mock_client.rss.get_fts_status.return_value = {
+            "fts1.cern.ch": MockFTSStatus(all=MockStatus(allowed=True)),
+            "fts2.cern.ch": MockFTSStatus(all=MockStatus(allowed=False, reason="Error")),
+        }
 
         # Call the adapter function
         result = get_resource_rss_status(mock_client)
@@ -77,7 +107,8 @@ class TestRssReadAdapter:
             legacy_cache[cache_key] = status
 
         # Verify we have the expected number of entries
-        assert len(legacy_cache) >= 8, f"Expected at least 8 cache entries, got {len(legacy_cache)}"
+        # 2 storage elements * 4 access types + 2 compute elements + 2 FTS = 12 entries
+        assert len(legacy_cache) == 12, f"Expected 12 cache entries, got {len(legacy_cache)}"
 
         # Verify the cache format matches what ResourceStatus expects
         for cache_key, cache_value in legacy_cache.items():
@@ -86,98 +117,93 @@ class TestRssReadAdapter:
             assert len(cache_key) == 4, f"Cache key should have 4 elements, got {len(cache_key)}"
 
             name, element_type, status_type, vo = cache_key
-            assert element_type == "StorageElement", f"Expected 'StorageElement', got {element_type}"
-            assert status_type in [
-                "ReadAccess",
-                "WriteAccess",
-                "CheckAccess",
-                "RemoveAccess",
-            ], f"Invalid status type: {status_type}"
+            assert element_type in ["StorageElement", "ComputeElement", "FTS"], f"Invalid element type: {element_type}"
             assert vo is None, f"VO should be None, got {vo}"
 
             # Verify cache value format: status string
             assert isinstance(cache_value, str), f"Cache value should be string, got {type(cache_value)}"
             assert cache_value in ["Active", "Banned"], f"Status should be 'Active' or 'Banned', got {cache_value}"
 
-        # Verify specific status mappings
-        cern_eos_write = [(k, v) for k, v in legacy_cache.items() if k[0] == "CERN-EOS" and k[2] == "WriteAccess"]
+        # Verify specific status mappings for StorageElements
+        cern_eos_entries = [(k, v) for k, v in legacy_cache.items() if k[0] == "CERN-EOS"]
+        assert len(cern_eos_entries) == 4, f"Expected 4 entries for CERN-EOS, got {len(cern_eos_entries)}"
+
+        cern_eos_write = [(k, v) for k, v in cern_eos_entries if k[2] == "WriteAccess"]
         assert len(cern_eos_write) == 1, "Should have exactly one WriteAccess entry for CERN-EOS"
         assert cern_eos_write[0][1] == "Active", "Degraded should be mapped to Active"
 
-        cern_eos_check = [(k, v) for k, v in legacy_cache.items() if k[0] == "CERN-EOS" and k[2] == "CheckAccess"]
+        cern_eos_check = [(k, v) for k, v in cern_eos_entries if k[2] == "CheckAccess"]
         assert len(cern_eos_check) == 1, "Should have exactly one CheckAccess entry for CERN-EOS"
         assert cern_eos_check[0][1] == "Banned", "Banned status should be preserved"
 
+        # Verify ComputeElement entries
+        ce_entries = [(k, v) for k, v in legacy_cache.items() if k[1] == "ComputeElement"]
+        assert len(ce_entries) == 2, f"Expected 2 ComputeElement entries, got {len(ce_entries)}"
+
+        ce2_entry = [(k, v) for k, v in ce_entries if k[0] == "CE2.example.com"]
+        assert len(ce2_entry) == 1, "Should have exactly one entry for CE2.example.com"
+        assert ce2_entry[0][1] == "Banned", "Probing should be mapped to Banned"
+
+        # Verify FTS entries
+        fts_entries = [(k, v) for k, v in legacy_cache.items() if k[1] == "FTS"]
+        assert len(fts_entries) == 2, f"Expected 2 FTS entries, got {len(fts_entries)}"
+
+        fts2_entry = [(k, v) for k, v in fts_entries if k[0] == "fts2.cern.ch"]
+        assert len(fts2_entry) == 1, "Should have exactly one entry for fts2.cern.ch"
+        assert fts2_entry[0][1] == "Banned", "Error should be mapped to Banned"
+
     @patch("DIRAC.ResourceStatusSystem.Client.RssReadAdapter.DiracXClient")
-    def test_computing_element(self, mock_diracx_client):
-        """Test computing element with ResourceStatus format."""
-        # Mock the diracx client and its response
+    def test_computing_element_only(self, mock_diracx_client):
+        """Test computing element translation in isolation."""
         mock_client = MagicMock()
         mock_diracx_client.return_value.__enter__.return_value = mock_client
 
-        # Mock response from diracx RSS API
-        from diracx.core.models.rss import ComputeElementStatus, AllowedStatus, BannedStatus
-
-        mock_response = {
-            "CE1.example.com": ComputeElementStatus(all=AllowedStatus(allowed=True)),
-            "CE2.example.com": ComputeElementStatus(all=BannedStatus(allowed=False, reason="Probing")),
+        mock_client.rss.get_storage_status.return_value = {}
+        mock_client.rss.get_compute_status.return_value = {
+            "CE1.example.com": MockComputeElementStatus(all=MockStatus(allowed=True)),
+            "CE2.example.com": MockComputeElementStatus(all=MockStatus(allowed=False)),
         }
-        mock_client.rss.get_compute_status.return_value = mock_response
+        mock_client.rss.get_fts_status.return_value = {}
 
-        # Call the adapter function
         result = get_resource_rss_status(mock_client)
 
-        # Convert to legacy cache format
         legacy_cache = {}
         for entry in result:
             name, element_type, status_type, status, vo = entry
             cache_key = (name, element_type, status_type, vo)
             legacy_cache[cache_key] = status
 
-        # Verify format
-        assert len(legacy_cache) >= 2, f"Expected at least 2 cache entries, got {len(legacy_cache)}"
+        assert len(legacy_cache) == 2, f"Expected 2 cache entries, got {len(legacy_cache)}"
 
         for cache_key, cache_value in legacy_cache.items():
-            assert isinstance(cache_key, tuple) and len(cache_key) == 4
             assert cache_key[1] == "ComputeElement"
             assert cache_key[2] == "all"
             assert cache_value in ["Active", "Banned"]
 
-        # Verify Probing is mapped to Banned
-        ce2_entry = [(k, v) for k, v in legacy_cache.items() if k[0] == "CE2.example.com"][0]
-        assert ce2_entry[1] == "Banned", "Probing should be mapped to Banned"
-
     @patch("DIRAC.ResourceStatusSystem.Client.RssReadAdapter.DiracXClient")
-    def test_fts(self, mock_diracx_client):
-        """Test FTS with ResourceStatus format."""
-        # Mock the diracx client and its response
+    def test_fts_only(self, mock_diracx_client):
+        """Test FTS translation in isolation."""
         mock_client = MagicMock()
         mock_diracx_client.return_value.__enter__.return_value = mock_client
 
-        # Mock response from diracx RSS API
-        from diracx.core.models.rss import FTSStatus, AllowedStatus, BannedStatus
-
-        mock_response = {
-            "fts1.cern.ch": FTSStatus(all=AllowedStatus(allowed=True)),
-            "fts2.cern.ch": FTSStatus(all=BannedStatus(allowed=False, reason="Error")),
+        mock_client.rss.get_storage_status.return_value = {}
+        mock_client.rss.get_compute_status.return_value = {}
+        mock_client.rss.get_fts_status.return_value = {
+            "fts1.cern.ch": MockFTSStatus(all=MockStatus(allowed=True)),
+            "fts2.cern.ch": MockFTSStatus(all=MockStatus(allowed=False, reason="Unknown")),
         }
-        mock_client.rss.get_fts_status.return_value = mock_response
 
-        # Call the adapter function
         result = get_resource_rss_status(mock_client)
 
-        # Convert to legacy cache format
         legacy_cache = {}
         for entry in result:
             name, element_type, status_type, status, vo = entry
             cache_key = (name, element_type, status_type, vo)
             legacy_cache[cache_key] = status
 
-        # Verify format
-        assert len(legacy_cache) >= 2, f"Expected at least 2 cache entries, got {len(legacy_cache)}"
+        assert len(legacy_cache) == 2, f"Expected 2 cache entries, got {len(legacy_cache)}"
 
         for cache_key, cache_value in legacy_cache.items():
-            assert isinstance(cache_key, tuple) and len(cache_key) == 4
             assert cache_key[1] == "FTS"
             assert cache_key[2] == "all"
             assert cache_value in ["Active", "Banned"]
@@ -189,14 +215,10 @@ class TestRssReadAdapter:
         mock_client = MagicMock()
         mock_diracx_client.return_value.__enter__.return_value = mock_client
 
-        # Mock response from diracx RSS API
-        from diracx.core.models.rss import SiteStatus, AllowedStatus, BannedStatus
-
-        mock_response = {
-            "CERN": SiteStatus(all=AllowedStatus(allowed=True)),
-            "DESY": SiteStatus(all=BannedStatus(allowed=False)),
+        mock_client.rss.get_site_status.return_value = {
+            "CERN": MockSiteStatus(all=MockStatus(allowed=True)),
+            "DESY": MockSiteStatus(all=MockStatus(allowed=False)),
         }
-        mock_client.rss.get_site_status.return_value = mock_response
 
         # Call the adapter function
         result = get_site_status(mock_client)
