@@ -7,119 +7,53 @@ This module provides functionality to:
 
 from __future__ import annotations
 
-from diracx.core.models.rss import (
-    AllowedStatus,
-    BannedStatus,
-    ComputeElementStatus,
-    FTSStatus,
+from typing import Any, Literal
+
+from diracx.client.models import (
     SiteStatus,
-    StorageElementStatus,
 )
 
 from DIRAC.Core.Security.DiracX import DiracXClient
 
 
-def translate_storage_element_status(
-    response: dict[str, StorageElementStatus],
+def translate_resource_status(
+    response: dict[str, Any],
+    element_type: Literal["StorageElement"] | Literal["ComputeElement"] | Literal["FTS"],
 ) -> list[tuple]:
-    """Translate storage element status from diracx format to legacy format.
+    """Generic function to translate element statuses from diracx format to legacy format.
 
     Args:
-        response: Dictionary of storage element names to StorageElementStatus
+        response: Dictionary of element names to their status objects
+        element_type: The type of element ("StorageElement", "ComputeElement", or "FTS")
 
     Returns:
         List of tuples in legacy format: (name, element_type, status_type, status, vo)
 
     """
+    status_fields = (
+        {
+            "ReadAccess": "read",
+            "WriteAccess": "write",
+            "CheckAccess": "check",
+            "RemoveAccess": "remove",
+        }
+        if element_type == "StorageElement"
+        else {"all": "all"}
+    )
+
     legacy_format = []
     for name, status in response.items():
-        legacy_format.append(
-            (
-                name,
-                "StorageElement",
-                "ReadAccess",
-                _translate_resource_status(status.read),
-                None,
+        for status_type, field_name in status_fields.items():
+            value = getattr(status, field_name)
+            legacy_format.append(
+                (
+                    name,
+                    element_type,
+                    status_type,
+                    "Active" if value.additional_properties["allowed"] else "Banned",
+                    None,
+                )
             )
-        )
-        legacy_format.append(
-            (
-                name,
-                "StorageElement",
-                "WriteAccess",
-                _translate_resource_status(status.write),
-                None,
-            )
-        )
-        legacy_format.append(
-            (
-                name,
-                "StorageElement",
-                "CheckAccess",
-                _translate_resource_status(status.check),
-                None,
-            )
-        )
-        legacy_format.append(
-            (
-                name,
-                "StorageElement",
-                "RemoveAccess",
-                _translate_resource_status(status.remove),
-                None,
-            )
-        )
-
-    return legacy_format
-
-
-def translate_computing_element_status(
-    response: dict[str, ComputeElementStatus],
-) -> list[tuple]:
-    """Translate computing element status from diracx format to legacy format.
-
-    Args:
-        response: Dictionary of computing element names to ComputeElementStatus
-
-    Returns:
-        List of tuples in legacy format: (name, element_type, status_type, status, vo)
-
-    """
-    legacy_format = []
-    for name, status in response.items():
-        legacy_format.append(
-            (
-                name,
-                "ComputeElement",
-                "all",
-                _translate_resource_status(status.all),
-                None,
-            )
-        )
-    return legacy_format
-
-
-def translate_fts_status(response: dict[str, FTSStatus]) -> list[tuple]:
-    """Translate FTS server status from diracx format to legacy format.
-
-    Args:
-        response: Dictionary of FTS server names to FTSStatus
-
-    Returns:
-        List of tuples in legacy format: (name, element_type, status_type, status, vo)
-
-    """
-    legacy_format = []
-    for name, status in response.items():
-        legacy_format.append(
-            (
-                name,
-                "FTS",
-                "all",
-                _translate_resource_status(status.all),
-                None,
-            )
-        )
     return legacy_format
 
 
@@ -135,27 +69,8 @@ def translate_site_status(response: dict[str, SiteStatus]) -> list[tuple]:
     """
     legacy_format = []
     for name, status in response.items():
-        legacy_format.append((name, _translate_resource_status(status.all)))
+        legacy_format.append((name, "Active" if status.all.additional_properties["allowed"] else "Banned"))
     return legacy_format
-
-
-def _translate_resource_status(status: AllowedStatus | BannedStatus) -> str:
-    """Translate a single resource status from diracx format to legacy format.
-
-    Args:
-        status: ResourceStatus (AllowedStatus or BannedStatus)
-
-    Returns:
-        Legacy status string - only "Active" or "Banned" as per DIRAC streamlining
-
-    """
-    if isinstance(status, AllowedStatus):
-        # DIRAC is being streamlined to only use Active/Banned states
-        # All allowed statuses (including Degraded) are mapped to Active
-        return "Active"
-    else:  # BannedStatus
-        # All banned statuses are mapped to Banned
-        return "Banned"
 
 
 def get_resource_rss_status(client: DiracXClient) -> list[tuple]:
@@ -168,13 +83,13 @@ def get_resource_rss_status(client: DiracXClient) -> list[tuple]:
     status: list[tuple] = []
     # Storage elements
     response = client.rss.get_storage_status()
-    status.extend(translate_storage_element_status(response))
+    status.extend(translate_resource_status(response, "StorageElement"))
     # Computing Elements
     response = client.rss.get_compute_status()
-    status.extend(translate_computing_element_status(response))
+    status.extend(translate_resource_status(response, "ComputeElement"))
     # FTS
     response = client.rss.get_fts_status()
-    status.extend(translate_fts_status(response))
+    status.extend(translate_resource_status(response, "FTS"))
 
     return status
 
