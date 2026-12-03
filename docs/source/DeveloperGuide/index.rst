@@ -19,7 +19,7 @@ are discussed as well. More detailes on the available interfaces can be found in
 :ref:`code_documentation` part.
 
 For issues, please open a `GitHub issue <https://github.com/DIRACGrid/DIRAC/issues>`_.
-For questions, comments, or operational issues, use `GitHub discussions <https://github.com/DIRACGrid/DIRAC/discussions>`_.
+For questions, comments, or operational issues, use `GitHub discussions <https://github.com/orgs/DIRACGrid/discussions>`_.
 
 .. toctree::
    :maxdepth: 1

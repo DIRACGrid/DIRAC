@@ -61,7 +61,7 @@ Important links
 - Official source code repo: https://github.com/DIRACGrid/DIRAC
 - HTML documentation (stable release): http://diracgrid.org (http://dirac.readthedocs.io/en/latest/index.html)
 - Issue tracker: https://github.com/DIRACGrid/DIRAC/issues
-- Discussions: https://github.com/DIRACGrid/DIRAC/discussions
+- Discussions: https://github.com/orgs/DIRACGrid/discussions
 - Developer's mailing list: diracproject-users@cern.ch
 - Site administrator's mailing list: diracproject-admins@cern.ch
 - [ARCHIVED] Support Mailing list: https://groups.google.com/forum/#!forum/diracgrid-forum
