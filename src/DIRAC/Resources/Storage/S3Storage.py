@@ -427,7 +427,7 @@ class S3Storage(StorageBase):
 
                 with open(src_file, "rb") as src_fd:
                     self.s3_client.put_object(
-                        Body=src_fd, Bucket=self.bucketName, Key=dest_key, Metadata={"Checksum": cks}
+                        Body=src_fd.read(), Bucket=self.bucketName, Key=dest_key, Metadata={"Checksum": cks}
                     )
 
                 successful[dest_key] = os.path.getsize(src_file)
