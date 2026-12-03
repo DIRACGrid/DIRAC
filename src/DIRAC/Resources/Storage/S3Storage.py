@@ -613,10 +613,12 @@ class S3Storage(StorageBase):
         keys = urls
 
         try:
-            self.s3_client.delete_objects(Bucket=self.bucketName, Delete={"Objects": keys, "Quiet": True})
-            successful = True
+            self.s3_client.delete_objects(
+                Bucket=self.bucketName, Delete={"Objects": [{"Key": key} for key in keys], "Quiet": True}
+            )
+            successful = {key: True for key in keys}
         except PresignError as exp:
-            failed = repr(exp)
+            failed = {key: repr(exp) for key in keys}
 
         return S_OK({"Failed": failed, "Successful": successful})
 
@@ -634,7 +636,7 @@ class S3Storage(StorageBase):
         failed = {}
         successful = {}
 
-        res = self.S3GatewayClient.createPresignedUrl(self.name, "delete_objects", urls)
+        res = self.S3GatewayClient.createPresignedUrl(self.name, "delete_object", urls)
         if not res["OK"]:
             return res
 
