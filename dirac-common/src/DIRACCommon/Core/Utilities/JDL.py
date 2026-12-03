@@ -1,5 +1,8 @@
 """Transformation classes around the JDL format."""
 
+import os
+import re
+
 from diraccfg import CFG
 from pydantic import ValidationError
 
@@ -43,9 +46,164 @@ VO = "VirtualOrganization"
 CREDENTIALS_FIELDS = {OWNER, OWNER_GROUP, VO}
 
 
+# Characters that are meaningful to the JDL parser, depending on its state.
+# Scanning for them with a regex (instead of walking the string one character
+# at a time and growing the key/value with ``+=``) avoids a quadratic number of
+# string copies for long values such as ``InputData`` with thousands of LFNs.
+_KEY_DELIMITERS = re.compile(r"[;\[\]=]")
+_VALUE_DELIMITERS = re.compile(r'[;\[\]"]')
+
+
+def _cleanValue(value):
+    value = value.strip()
+    if value[0] == '"':
+        # Odd indices are the parts outside of the quotes, even ones inside
+        parts = value[1:].split('"')
+        # Every part outside quotes which is followed by an opening quote must be a separator
+        for i in range(1, len(parts) - 1, 2):
+            if parts[i].strip() != ",":
+                return S_ERROR("value seems a list but is not separated in commas")
+        if len(parts) % 2:
+            return S_ERROR('value is opened with " but is not closed')
+        return S_OK(", ".join(parts[0::2]))
+    return S_OK(value.replace('"', ""))
+
+
+def _assignValue(key, value, cfg):
+    key = key.strip()
+    if len(key) == 0:
+        return S_ERROR("Invalid key name")
+    value = value.strip()
+    if not value:
+        return S_ERROR(f"No value for key {key}")
+    if value[0] == "{":
+        if value[-1] != "}":
+            return S_ERROR("Value '%s' seems a list but does not end in '}'" % (value))
+        valList = List.fromChar(value[1:-1])
+        for i in range(len(valList)):
+            result = _cleanValue(valList[i])
+            if not result["OK"]:
+                return S_ERROR(f"Var {key} : {result['Message']}")
+            valList[i] = result["Value"]
+            if valList[i] is None:
+                return S_ERROR(f"List value '{value}' seems invalid for item {i}")
+        value = ", ".join(valList)
+    else:
+        result = _cleanValue(value)
+        if not result["OK"]:
+            return S_ERROR(f"Var {key} : {result['Message']}")
+        nV = result["Value"]
+        if nV is None:
+            return S_ERROR(f"Value '{value} seems invalid")
+        value = nV
+    cfg.setOption(key, value)
+    return S_OK()
+
+
+def _parseJDL(jdl, base):
+    """Parse the JDL starting at ``base``.
+
+    :returns: S_OK((cfg, position)) where position is relative to ``base``
+    """
+    jdlLen = len(jdl)
+    iPos = base + 1 if jdl[base] == "[" else base
+    cfg = CFG()
+    key = ""
+    keyStart = iPos
+    valueStart = None  # None means we are reading a key
+    insideLiteral = False
+    while True:
+        if valueStart is None:
+            match = _KEY_DELIMITERS.search(jdl, iPos)
+        elif insideLiteral:
+            closing = jdl.find('"', iPos)
+            if closing == -1:
+                break
+            insideLiteral = False
+            iPos = closing + 1
+            continue
+        else:
+            match = _VALUE_DELIMITERS.search(jdl, iPos)
+        if match is None:
+            break
+        pos = match.start()
+        char = jdl[pos]
+
+        if char == '"':
+            # Only searched for while reading a value
+            insideLiteral = True
+            iPos = pos + 1
+            continue
+
+        # Only slice once the key/value is complete: slicing the growing value
+        # at every quote would make it quadratic again
+        if valueStart is None:
+            key = jdl[keyStart:pos]
+            value = ""
+        else:
+            value = jdl[valueStart:pos]
+
+        if char == "=":
+            # Only searched for while reading a key
+            valueStart = pos + 1
+            iPos = pos + 1
+        elif char == ";":
+            if key.strip():
+                result = _assignValue(key, value, cfg)
+                if not result["OK"]:
+                    return result
+            key = ""
+            valueStart = None
+            keyStart = iPos = pos + 1
+        elif char == "[":
+            key = key.strip()
+            if not key:
+                return S_ERROR("Invalid key in JDL")
+            if value.strip():
+                return S_ERROR(f"Key {key} seems to have a value and open a sub JDL at the same time")
+            result = _parseJDL(jdl, pos)
+            if not result["OK"]:
+                return result
+            subCfg, subPos = result["Value"]
+            cfg.createNewSection(key, contents=subCfg)
+            key = ""
+            valueStart = None
+            insideLiteral = False
+            keyStart = iPos = pos + subPos + 1
+        else:  # "]"
+            key = key.strip()
+            if len(key) > 0:
+                result = _assignValue(key, value, cfg)
+                if not result["OK"]:
+                    return result
+            return S_OK((cfg, pos - base))
+
+    # Reached the end of the string without closing bracket
+    return S_OK((cfg, max(iPos, jdlLen) - base))
+
+
+# Read once, at import time
+_USE_REGEX_PARSING = os.environ.get("DIRAC_JDL_REGEX_PARSING", "false").lower() in ("yes", "true")
+
+
 def loadJDLAsCFG(jdl):
     """
     Load a JDL as CFG
+
+    The regex based parser is used if the ``DIRAC_JDL_REGEX_PARSING`` environment
+    variable is ``true`` or ``yes``, otherwise the legacy one.
+
+    :returns: S_OK((cfg, position)) where position is the index where the parsing stopped
+    """
+    if _USE_REGEX_PARSING:
+        return _parseJDL(jdl, 0)
+    return _loadJDLAsCFGLegacy(jdl)
+
+
+def _loadJDLAsCFGLegacy(jdl):
+    """Character by character parser, quadratic in the size of the values.
+
+    Used unless ``DIRAC_JDL_REGEX_PARSING`` is set
     """
 
     def cleanValue(value):
@@ -131,7 +289,7 @@ def loadJDLAsCFG(jdl):
                 return S_ERROR("Invalid key in JDL")
             if value.strip():
                 return S_ERROR(f"Key {key} seems to have a value and open a sub JDL at the same time")
-            result = loadJDLAsCFG(jdl[iPos:])
+            result = _loadJDLAsCFGLegacy(jdl[iPos:])
             if not result["OK"]:
                 return result
             subCfg, subPos = result["Value"]

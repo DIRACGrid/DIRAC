@@ -42,6 +42,11 @@ DIRAC_HTTPS_SSL_METHOD_MAX
 DIRAC_HTTPS_SSL_METHOD_MIN
   If set, overrides the lowest supported TLS version when using HTTPS. It should be a valid value of :py:class:`ssl.TLSVersion`.
 
+DIRAC_JDL_REGEX_PARSING
+  If ``true`` or ``yes``, JDLs are parsed with a regex based parser, which is linear in the size of the JDL instead of
+  quadratic, which matters for jobs with many input files (default, ``no``). It is read once, when the process starts.
+  This variable will be removed once the new parser becomes the only one.
+
 DIRAC_M2CRYPTO_SPLIT_HANDSHAKE
   If ``true`` or ``yes`` the SSL handshake is done in a new thread (default Yes)
 
