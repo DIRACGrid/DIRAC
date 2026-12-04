@@ -101,6 +101,35 @@ def test_JobJob(dirac, job):
     assert ret["Value"]["StdError"] == "/dev/null"
 
 
+@pytest.mark.parametrize("includeReplica", [False, True])
+def test_getReplicasWithoutReplicas(dirac, mocker, capsys, includeReplica):
+    missingReplicaLFN = "/vo/user/test/no-replicas.txt"
+    unknownLFN = "/vo/user/test/unknown.txt"
+    successful = {missingReplicaLFN: {}}
+    if includeReplica:
+        successful["/vo/user/test/replica.txt"] = {"Test-SE": "protocol://storage.example/replica.txt"}
+    result = S_OK({"Successful": successful, "Failed": {unknownLFN: "No such file or directory"}})
+    dataManager = mocker.patch("DIRAC.Interfaces.API.Dirac.DataManager").return_value
+    dataManager.getReplicas.return_value = result
+
+    assert dirac.getReplicas(list(successful) + [unknownLFN], printOutput=True) == result
+
+    output = capsys.readouterr().out
+    outputLines = output.splitlines()
+    noReplicaRow = next((line for line in outputLines if missingReplicaLFN in line), "")
+    unknownRow = next((line for line in outputLines if unknownLFN in line), "")
+    assert "LFN" in output
+    assert "StorageElement" in output
+    assert "URL" in output
+    assert "N/A" in noReplicaRow
+    assert "No replicas registered in catalog (dangling LFN)" in noReplicaRow
+    assert "Unknown" in unknownRow
+    assert "No such file or directory" in unknownRow
+    if includeReplica:
+        assert "Test-SE" in output
+        assert "protocol://storage.example/replica.txt" in output
+
+
 def test_runLocal(dirac, job, mocker, osmock, confMock):
     mocker.patch("DIRAC.Interfaces.API.Dirac.os", new=osmock)
     mocker.patch("DIRAC.Interfaces.API.Dirac.tarfile", new=MagicMock(return_value=False))
