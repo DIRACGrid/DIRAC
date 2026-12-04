@@ -1379,7 +1379,11 @@ class DataManager:
             else:
                 failed[lfn] = reason
         replicaTuples = []
+        orphanLFNs = []
         for lfn, repDict in res["Value"]["Successful"].items():  # can be an iterator
+            # No replica is left once the one at storageElementName is removed (also true for an already dangling LFN)
+            if set(repDict) <= {storageElementName}:
+                orphanLFNs.append(lfn)
             if storageElementName not in repDict:
                 # The file doesn't exist at the storage element so don't have to remove
                 # it
@@ -1388,8 +1392,19 @@ class DataManager:
                 replicaTuples.append((lfn, repDict[storageElementName], storageElementName))
         log.debug(f"Resolved {len(replicaTuples)} pfns for catalog removal at {storageElementName}.")
         res = self.__removeCatalogReplica(replicaTuples)
+        if not res["OK"]:
+            return res
         failed.update(res["Value"]["Failed"])
         successful.update(res["Value"]["Successful"])
+        orphanLFNs = [lfn for lfn in orphanLFNs if lfn in successful and lfn not in failed]
+        if orphanLFNs:
+            res = self.fileCatalog.removeFile(orphanLFNs)
+            if not res["OK"]:
+                failed.update(dict.fromkeys(orphanLFNs, f"Failed to remove file from the catalog: {res['Message']}"))
+            else:
+                failed.update(res["Value"]["Failed"])
+            for lfn in failed:
+                successful.pop(lfn, None)
         resDict = {"Successful": successful, "Failed": failed}
         return S_OK(resDict)
 
