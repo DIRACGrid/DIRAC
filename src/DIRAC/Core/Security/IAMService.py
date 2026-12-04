@@ -16,7 +16,7 @@ def convert_dn(inStr):
 
 
 class IAMService:
-    def __init__(self, access_token, vo=None, forceNickname=False):
+    def __init__(self, access_token, vo=None, forceNickname=False, idProviderKeyname="IdProvider"):
         """c'tor
 
         :param str access_token: the token used to talk to IAM, with the scim:read property
@@ -40,9 +40,9 @@ class IAMService:
 
         self.iam_url = None
 
-        id_provider = gConfig.getValue(f"/Registry/VO/{self.vo}/IdProvider")
+        id_provider = gConfig.getValue(f"/Registry/VO/{self.vo}/{idProviderKeyname}")
         if not id_provider:
-            raise ValueError(f"/Registry/VO/{self.vo}/IdProvider not found")
+            raise ValueError(f"/Registry/VO/{self.vo}/{idProviderKeyname} not found")
         result = gConfig.getOptionsDict(f"/Resources/IdProviders/{id_provider}")
         if result["OK"]:
             self.iam_url = result["Value"]["issuer"]
