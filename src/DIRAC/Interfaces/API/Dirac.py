@@ -911,6 +911,8 @@ class Dirac(API):
             records = []
             for lfn in repsResult["Value"]["Successful"]:
                 lfnPrint = lfn
+                if not repsResult["Value"]["Successful"][lfn]:
+                    records.append((lfn, "N/A", "No replicas registered in catalog (dangling LFN)"))
                 for se, url in repsResult["Value"]["Successful"][lfn].items():  # can be an iterator
                     records.append((lfnPrint, se, url))
                     lfnPrint = ""
