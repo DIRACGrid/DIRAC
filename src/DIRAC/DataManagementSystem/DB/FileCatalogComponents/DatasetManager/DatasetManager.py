@@ -683,7 +683,7 @@ class DatasetManager:
             dsName,
             dirID,
         )
-        result = self.db._query(req, args)
+        result = self.db._query(req, args=args)
         if not result["OK"]:
             return result
 
