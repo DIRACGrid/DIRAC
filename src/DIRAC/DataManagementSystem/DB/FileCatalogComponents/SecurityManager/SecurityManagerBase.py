@@ -8,6 +8,7 @@ _readMethods = [
     "isFile",
     "getFileSize",
     "getFileMetadata",
+    "getFileDetailsPublic",
     "getReplicas",
     "getReplicaStatus",
     "getFileAncestors",
