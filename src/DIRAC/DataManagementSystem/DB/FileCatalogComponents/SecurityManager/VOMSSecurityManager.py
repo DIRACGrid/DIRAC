@@ -562,6 +562,7 @@ class VOMSSecurityManager(SecurityManagerBase):
             "isFile",
             "getFileSize",
             "getFileMetadata",
+            "getFileDetailsPublic",
             "exists",
             "getFileAncestors",
             "getFileDescendents",
