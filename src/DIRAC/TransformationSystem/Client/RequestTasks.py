@@ -179,7 +179,7 @@ class RequestTasks(TaskBase):
                 if not task.get("InputData"):
                     raise StopTaskIteration("No input data")
                 oRequest = self._buildOperationsBodyForTask(transJson, task, owner, ownerGroup)
-
+                oRequest.SourceComponent = f"trans_{transID}"
                 result = self._assignRequestToTask(oRequest, taskDict, transID, taskID, owner, ownerGroup)
                 if not result["OK"]:
                     raise StopTaskIteration(f"Could not assign request to task: {result['Message']}")
@@ -210,6 +210,7 @@ class RequestTasks(TaskBase):
             transID = task["TransformationID"]
 
             oRequest = Request()
+            oRequest.SourceComponent = f"trans_{transID}"
             transfer = Operation()
             transfer.Type = requestOperation
             transfer.TargetSE = task["TargetSE"]
@@ -244,6 +245,7 @@ class RequestTasks(TaskBase):
                     raise StopTaskIteration("No input data")
 
                 oRequest = bodyObj.taskToRequest(taskID, task, transID)
+                oRequest.SourceComponent = f"trans_{transID}"
                 result = self._assignRequestToTask(oRequest, taskDict, transID, taskID, owner, ownerGroup)
                 if not result["OK"]:
                     raise StopTaskIteration(f"Could not assign request to task: {result['Message']}")
