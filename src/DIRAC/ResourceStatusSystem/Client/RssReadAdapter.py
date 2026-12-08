@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from DIRACCommon.Core.Utilities.ReturnValues import S_ERROR, S_OK, DErrorReturnType, DOKReturnType
 from diracx.client.models import (
     SiteStatus,
 )
@@ -18,13 +19,13 @@ from DIRAC.Core.Security.DiracX import DiracXClient
 
 def translate_resource_status(
     response: dict[str, Any],
-    element_type: Literal["StorageElement"] | Literal["ComputeElement"] | Literal["FTS"],
-) -> list[tuple]:
+    element_type: Literal["StorageElement", "ComputingElement", "FTS"],
+) -> DOKReturnType[list[tuple]] | DErrorReturnType:
     """Generic function to translate element statuses from diracx format to legacy format.
 
     Args:
         response: Dictionary of element names to their status objects
-        element_type: The type of element ("StorageElement", "ComputeElement", or "FTS")
+        element_type: The type of element ("StorageElement", "ComputingElement", or "FTS")
 
     Returns:
         List of tuples in legacy format: (name, element_type, status_type, status, vo)
@@ -51,13 +52,13 @@ def translate_resource_status(
                     element_type,
                     status_type,
                     "Active" if value.additional_properties["allowed"] else "Banned",
-                    None,
+                    None,  # TODO include the vo in the DiracX RSS API
                 )
             )
-    return legacy_format
+    return S_OK(legacy_format)
 
 
-def translate_site_status(response: dict[str, SiteStatus]) -> list[tuple]:
+def translate_site_status(response: dict[str, SiteStatus]) -> DOKReturnType[list[tuple]] | DErrorReturnType:
     """Translate site status from diracx format to legacy format.
 
     Args:
@@ -70,11 +71,14 @@ def translate_site_status(response: dict[str, SiteStatus]) -> list[tuple]:
     legacy_format = []
     for name, status in response.items():
         legacy_format.append((name, "Active" if status.all.additional_properties["allowed"] else "Banned"))
-    return legacy_format
+    return S_OK(legacy_format)
 
 
-def get_resource_rss_status(client: DiracXClient) -> list[tuple]:
+def get_resource_rss_status(client: DiracXClient) -> DOKReturnType[list[tuple]] | DErrorReturnType:
     """Get all resource statuses from the RSS API and translate to legacy format.
+
+    Args:
+        client: DiracXClient instance used to get statuses
 
     Returns:
         List of tuples in legacy format: (name, element_type, status_type, status, vo)
@@ -82,24 +86,51 @@ def get_resource_rss_status(client: DiracXClient) -> list[tuple]:
     """
     status: list[tuple] = []
     # Storage elements
-    response = client.rss.get_storage_status()
-    status.extend(translate_resource_status(response, "StorageElement"))
+    try:
+        response = client.rss.get_storage_status()
+    except Exception as e:
+        return S_ERROR(f"Could not get storage elements statuses: {e}")
+    translated = translate_resource_status(response, "StorageElement")
+    if not translated["OK"]:
+        return translated
+    status.extend(translated["Value"])
     # Computing Elements
-    response = client.rss.get_compute_status()
-    status.extend(translate_resource_status(response, "ComputeElement"))
+    try:
+        response = client.rss.get_compute_status()
+    except Exception as e:
+        return S_ERROR(f"Could not get computing elements statuses: {e}")
+    translated = translate_resource_status(response, "ComputingElement")
+    if not translated["OK"]:
+        return translated
+    status.extend(translated["Value"])
     # FTS
-    response = client.rss.get_fts_status()
-    status.extend(translate_resource_status(response, "FTS"))
+    try:
+        response = client.rss.get_fts_status()
+    except Exception as e:
+        return S_ERROR(f"Could not get fts statuses: {e}")
+    translated = translate_resource_status(response, "FTS")
+    if not translated["OK"]:
+        return translated
+    status.extend(translated["Value"])
 
-    return status
+    return S_OK(status)
 
 
-def get_site_status(client: DiracXClient) -> list[tuple]:
+def get_site_status(client: DiracXClient) -> DOKReturnType[list[tuple]] | DErrorReturnType:
     """Get site status from the RSS API and translate to legacy format.
+
+    Args:
+        client: DiracXClient instance used to get statuses
 
     Returns:
         List of tuples in legacy format: (site, status)
 
     """
-    response = client.rss.get_site_status()
-    return translate_site_status(response)
+    try:
+        response = client.rss.get_site_status()
+    except Exception as e:
+        return S_ERROR(f"Could not get site statuses: {e}")
+    translated = translate_site_status(response)
+    if not translated["OK"]:
+        return translated
+    return S_OK(translated["Value"])
