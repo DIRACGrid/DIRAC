@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from DIRAC import gLogger
-from DIRAC.ResourceStatusSystem.Client.RssReadAdapter import get_resource_rss_status, get_site_status
+from DIRAC.ResourceStatusSystem.Client.RssReadAdapter import get_statuses
 
 # Set up logging
 gLogger.setLevel("DEBUG")
@@ -93,7 +93,7 @@ class TestRssReadAdapter:
         }
 
         # Call the adapter function
-        result = get_resource_rss_status(mock_client)
+        result = get_statuses(mock_client, "Resource")
         assert result["OK"]
         result = result["Value"]
         # Verify the output can be converted to the format expected by ResourceStatus
@@ -167,7 +167,7 @@ class TestRssReadAdapter:
         }
         mock_client.rss.get_fts_status.return_value = {}
 
-        result = get_resource_rss_status(mock_client)
+        result = get_statuses(mock_client, "Resource")
         assert result["OK"]
         result = result["Value"]
 
@@ -197,7 +197,7 @@ class TestRssReadAdapter:
             "fts2.cern.ch": MockFTSStatus(all=MockStatus(allowed=False, reason="Unknown")),
         }
 
-        result = get_resource_rss_status(mock_client)
+        result = get_statuses(mock_client, "Resource")
         assert result["OK"]
         result = result["Value"]
 
@@ -227,7 +227,7 @@ class TestRssReadAdapter:
         }
 
         # Call the adapter function
-        result = get_site_status(mock_client)
+        result = get_statuses(mock_client, "Site")
         assert result["OK"]
         result = result["Value"]
 

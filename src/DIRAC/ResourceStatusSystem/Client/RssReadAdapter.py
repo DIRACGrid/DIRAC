@@ -74,63 +74,56 @@ def translate_site_status(response: dict[str, SiteStatus]) -> DOKReturnType[list
     return S_OK(legacy_format)
 
 
-def get_resource_rss_status(client: DiracXClient) -> DOKReturnType[list[tuple]] | DErrorReturnType:
-    """Get all resource statuses from the RSS API and translate to legacy format.
+def get_statuses(
+    client: DiracXClient, element: Literal["Site", "Resource"]
+) -> DOKReturnType[list[tuple]] | DErrorReturnType:
+    """Get resource or site statuses from the RSS API and translate to legacy format.
 
     Args:
         client: DiracXClient instance used to get statuses
+        element: The type of element for which to get statuses ("Site" or "Resource")
 
     Returns:
-        List of tuples in legacy format: (name, element_type, status_type, status, vo)
+        List of tuples in legacy format: (site, status) or (name, element_type, status_type, status, vo)
 
     """
-    status: list[tuple] = []
-    # Storage elements
-    try:
-        response = client.rss.get_storage_status()
-    except Exception as e:
-        return S_ERROR(f"Could not get storage elements statuses: {e}")
-    translated = translate_resource_status(response, "StorageElement")
-    if not translated["OK"]:
-        return translated
-    status.extend(translated["Value"])
-    # Computing Elements
-    try:
-        response = client.rss.get_compute_status()
-    except Exception as e:
-        return S_ERROR(f"Could not get computing elements statuses: {e}")
-    translated = translate_resource_status(response, "ComputingElement")
-    if not translated["OK"]:
-        return translated
-    status.extend(translated["Value"])
-    # FTS
-    try:
-        response = client.rss.get_fts_status()
-    except Exception as e:
-        return S_ERROR(f"Could not get fts statuses: {e}")
-    translated = translate_resource_status(response, "FTS")
-    if not translated["OK"]:
-        return translated
-    status.extend(translated["Value"])
+    if element == "Site":
+        try:
+            response = client.rss.get_site_status()
+        except Exception as e:
+            return S_ERROR(f"Could not get site statuses: {e}")
+        translated = translate_site_status(response)
+        if not translated["OK"]:
+            return translated
+        return S_OK(translated["Value"])
+    else:
+        status: list[tuple] = []
+        # Storage elements
+        try:
+            response = client.rss.get_storage_status()
+        except Exception as e:
+            return S_ERROR(f"Could not get storage elements statuses: {e}")
+        translated = translate_resource_status(response, "StorageElement")
+        if not translated["OK"]:
+            return translated
+        status.extend(translated["Value"])
+        # Computing Elements
+        try:
+            response = client.rss.get_compute_status()
+        except Exception as e:
+            return S_ERROR(f"Could not get computing elements statuses: {e}")
+        translated = translate_resource_status(response, "ComputingElement")
+        if not translated["OK"]:
+            return translated
+        status.extend(translated["Value"])
+        # FTS
+        try:
+            response = client.rss.get_fts_status()
+        except Exception as e:
+            return S_ERROR(f"Could not get fts statuses: {e}")
+        translated = translate_resource_status(response, "FTS")
+        if not translated["OK"]:
+            return translated
+        status.extend(translated["Value"])
 
-    return S_OK(status)
-
-
-def get_site_status(client: DiracXClient) -> DOKReturnType[list[tuple]] | DErrorReturnType:
-    """Get site status from the RSS API and translate to legacy format.
-
-    Args:
-        client: DiracXClient instance used to get statuses
-
-    Returns:
-        List of tuples in legacy format: (site, status)
-
-    """
-    try:
-        response = client.rss.get_site_status()
-    except Exception as e:
-        return S_ERROR(f"Could not get site statuses: {e}")
-    translated = translate_site_status(response)
-    if not translated["OK"]:
-        return translated
-    return S_OK(translated["Value"])
+        return S_OK(status)
