@@ -5,12 +5,9 @@ ResourceStatus system and produces output in the correct format.
 """
 
 # pylint: disable=wrong-import-position, missing-docstring
-import pytest
 from unittest.mock import MagicMock, patch
 
-import DIRAC
-
-DIRAC.initialize()  # Initialize configuration
+import pytest
 
 from DIRAC import gLogger
 from DIRAC.ResourceStatusSystem.Client.RssReadAdapter import get_resource_rss_status, get_site_status
@@ -97,7 +94,8 @@ class TestRssReadAdapter:
 
         # Call the adapter function
         result = get_resource_rss_status(mock_client)
-
+        assert result["OK"]
+        result = result["Value"]
         # Verify the output can be converted to the format expected by ResourceStatus
         # The ResourceStatus cache expects: {(name, elementType, statusType, vo): status}
         legacy_cache = {}
@@ -117,7 +115,11 @@ class TestRssReadAdapter:
             assert len(cache_key) == 4, f"Cache key should have 4 elements, got {len(cache_key)}"
 
             name, element_type, status_type, vo = cache_key
-            assert element_type in ["StorageElement", "ComputeElement", "FTS"], f"Invalid element type: {element_type}"
+            assert element_type in [
+                "StorageElement",
+                "ComputingElement",
+                "FTS",
+            ], f"Invalid element type: {element_type}"
             assert vo is None, f"VO should be None, got {vo}"
 
             # Verify cache value format: status string
@@ -137,7 +139,7 @@ class TestRssReadAdapter:
         assert cern_eos_check[0][1] == "Banned", "Banned status should be preserved"
 
         # Verify ComputeElement entries
-        ce_entries = [(k, v) for k, v in legacy_cache.items() if k[1] == "ComputeElement"]
+        ce_entries = [(k, v) for k, v in legacy_cache.items() if k[1] == "ComputingElement"]
         assert len(ce_entries) == 2, f"Expected 2 ComputeElement entries, got {len(ce_entries)}"
 
         ce2_entry = [(k, v) for k, v in ce_entries if k[0] == "CE2.example.com"]
@@ -166,6 +168,8 @@ class TestRssReadAdapter:
         mock_client.rss.get_fts_status.return_value = {}
 
         result = get_resource_rss_status(mock_client)
+        assert result["OK"]
+        result = result["Value"]
 
         legacy_cache = {}
         for entry in result:
@@ -176,7 +180,7 @@ class TestRssReadAdapter:
         assert len(legacy_cache) == 2, f"Expected 2 cache entries, got {len(legacy_cache)}"
 
         for cache_key, cache_value in legacy_cache.items():
-            assert cache_key[1] == "ComputeElement"
+            assert cache_key[1] == "ComputingElement"
             assert cache_key[2] == "all"
             assert cache_value in ["Active", "Banned"]
 
@@ -194,6 +198,8 @@ class TestRssReadAdapter:
         }
 
         result = get_resource_rss_status(mock_client)
+        assert result["OK"]
+        result = result["Value"]
 
         legacy_cache = {}
         for entry in result:
@@ -222,6 +228,8 @@ class TestRssReadAdapter:
 
         # Call the adapter function
         result = get_site_status(mock_client)
+        assert result["OK"]
+        result = result["Value"]
 
         # Site status uses a different format: list of (name, status) tuples
         assert isinstance(result, list), "Result should be a list"
