@@ -172,11 +172,14 @@ def _expandCPUList(text):
 
 
 def getCPUModel(cpuinfo="/proc/cpuinfo", sysCPU="/sys/devices/system/cpu"):
-    """CPU model of this node, followed by the state of simultaneous multithreading (hyper-threading).
+    """CPU model of this node, followed by the state of simultaneous multithreading (hyper-threading)
+    and the number of online logical CPUs.
 
-    Examples: ``AMD EPYC 7302 16-Core Processor / SMT on``, ``Neoverse-N1 / SMT off``.
-    The model is the one ``lscpu`` prints, so it can be looked up in benchmark tables.
-    The SMT part is left out when the kernel does not expose the CPU topology.
+    Examples: ``AMD EPYC 7302 16-Core Processor / SMT on / 64 CPUs``, ``Neoverse-N1 / SMT off / 128 CPUs``.
+    The model is the one ``lscpu`` prints. With the two other parts it identifies the node in benchmark
+    tables: an aarch64 model only names the core design, so the number of CPUs is what tells two chips apart.
+    These parts describe the whole node, also from inside a container or a batch slot. They are left out
+    when the kernel does not expose them.
 
     :return: str, "Unknown" if the model cannot be found
     """
@@ -212,6 +215,13 @@ def getCPUModel(cpuinfo="/proc/cpuinfo", sysCPU="/sys/devices/system/cpu"):
         siblings = [_expandCPUList(path.read_text()) for path in files]
     except OSError:
         siblings = []
-    if not siblings:
-        return model
-    return f"{model} / SMT {'on' if max(siblings) > 1 else 'off'}"
+    if siblings:
+        model += f" / SMT {'on' if max(siblings) > 1 else 'off'}"
+
+    try:
+        nCPUs = _expandCPUList((Path(sysCPU) / "online").read_text())
+    except OSError:
+        nCPUs = 0
+    if nCPUs:
+        model += f" / {nCPUs} CPUs"
+    return model
