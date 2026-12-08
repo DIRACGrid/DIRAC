@@ -155,4 +155,4 @@ class CLI(cmd.Cmd):
             except Exception:
                 print(f"There's no such {command} command")
                 return
-            self.printPair(command, obj.__doc__[1:])
+            self.printPair(command, obj.__doc__.lstrip("\n"))
