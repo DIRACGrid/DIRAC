@@ -197,7 +197,8 @@ def getCPUModel(cpuinfo="/proc/cpuinfo", sysCPU="/sys/devices/system/cpu"):
     model = fields.get("model name")
     if not model:
         # aarch64 kernels print no "model name": lscpu decodes the implementer and part codes
-        result = systemCall(10, ["lscpu"])
+        # LC_ALL=C: lscpu translates its labels, "Model name" would not be found in another language
+        result = systemCall(10, ["lscpu"], env=dict(os.environ, LC_ALL="C"))
         if result["OK"] and result["Value"][0] == 0:
             for line in result["Value"][1].splitlines():
                 key, _, value = line.partition(":")

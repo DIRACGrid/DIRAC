@@ -34,7 +34,8 @@ def test_getCPUModel(tmp_path, monkeypatch, cpuinfo, siblings, online, lscpu, ex
     if online is not None:
         (tmp_path / "sys" / "online").write_text(f"{online}\n")
 
-    def systemCall(timeout, cmdSeq):
+    def systemCall(timeout, cmdSeq, env=None):
+        assert env["LC_ALL"] == "C"
         if lscpu is None:
             return S_ERROR("lscpu not found")
         return S_OK((0, lscpu, ""))
