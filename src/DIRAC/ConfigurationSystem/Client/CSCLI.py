@@ -3,13 +3,9 @@
 # Author : Adria Casajus
 ########################################################################
 import sys
-import atexit
-import os
-import readline
 
 from DIRAC import gLogger
 
-from DIRAC.Core.Utilities.File import mkDir
 from DIRAC.Core.Base.CLI import CLI, colorize
 from DIRAC.ConfigurationSystem.private.Modificator import Modificator
 from DIRAC.ConfigurationSystem.Client.ConfigurationData import gConfigurationData
@@ -54,14 +50,7 @@ class CSCLI(CLI):
             self.modificator = Modificator()
         self.indentSpace = 20
         self.backupFilename = "dataChanges"
-        # store history
-        histfilename = os.path.basename(sys.argv[0])
-        historyFile = os.path.expanduser(f"~/.dirac/{histfilename[0:-3]}.history")
-        mkDir(os.path.dirname(historyFile))
-        if os.path.isfile(historyFile):
-            readline.read_history_file(historyFile)
-        readline.set_history_length(1000)
-        atexit.register(readline.write_history_file, historyFile)
+        self.initHistory()
 
     def start(self):
         if self.connected:

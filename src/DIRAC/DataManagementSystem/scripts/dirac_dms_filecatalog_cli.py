@@ -86,6 +86,7 @@ def main():
 
     if catalog:
         cli = FileCatalogClientCLI(catalog)
+        cli.initHistory()
         cli.cmdloop()
     else:
         print(f"Failed to access the catalog {fcType if fcType else 'container'}")
