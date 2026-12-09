@@ -54,9 +54,9 @@ def test_users_to_cs():
     result = iam_service.getUsers()
     assert result["OK"]
     value = result["Value"]
-    assert len(value["Errors"]) == 6
+    assert len(value["Errors"]) == 3
     assert sum(1 for error in value["Errors"] if "User must have at least one voms role" in error) == 3
-    assert sum(1 for error in value["Errors"] if "KeyError('certificates')" in error) == 3
+    # 3 users without certificates are purposefully ignored
     assert len(value["Users"]) == 1
 
     dpps_user = value["Users"]["/CN=DPPS User"]
