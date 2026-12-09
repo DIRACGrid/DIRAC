@@ -83,8 +83,11 @@ jobs:
           git checkout -b $branch
           git add ${dataFile}
           git commit -m "chore: refresh the bundled HS23 scores table"
-          # persist-credentials is false: push with the token explicitly, as gh does for the API
-          git push --force-with-lease "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
+          # persist-credentials is false: push with the token explicitly, as gh does for the API.
+          # The branch is the bot's own, rebuilt from integration on each run: with no
+          # remote-tracking ref --force-with-lease would reject the push while the previous
+          # refresh PR is still open
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
 
           gh pr create \
             --base integration --head $branch \
