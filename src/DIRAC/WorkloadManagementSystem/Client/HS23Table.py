@@ -7,8 +7,10 @@ one to one as HS23 (the WLCG convention). A pre-aggregated snapshot of these
 results ships with DIRACCommon as
 ``DIRACCommon/WorkloadManagementSystem/Client/data/HS23scores.csv``: one row
 per (normalized CPU model, SMT state, source) after a provenance header (the
-results of virtual machines are excluded), refreshed by a nightly CI job --
-see ``docs/adr/0001-hs23-cpu-power-from-hepix-table.md``.
+results of virtual machines are excluded), refreshed by a nightly CI job. The
+sources are ``HS23`` (the dedicated benchmarks of ``HS23scores.csv``),
+``HS23-jobprobes`` (the benchmarking jobs in WLCG job slots of
+``jobprobes_withHS23.csv``) and ``HS06`` (the legacy pages).
 
 This module lets a pilot find the per-logical-core HS23 score of the worker
 node it runs on by table lookup, instead of running a benchmark at bootstrap:
@@ -19,12 +21,9 @@ modern hardware.
 The value returned by :func:`lookupScore` is the ``score_per_core`` of the
 entry matching the node, i.e. the ``# Meas``-weighted mean of ``Score/Ncores``
 over all the table rows for that key, computed when the snapshot was generated.
-When several entries match, the HS23 results are preferred to the legacy HS06
-ones, and an entry with unknown SMT state (only in the HS06 tables) is a last
-resort.
-
-Units and terminology: see the *CPU power* page of the Administrator Guide
-(``docs/source/AdministratorGuide/Systems/WorkloadManagement/cpuPower.rst``).
+When several entries match, the sources are preferred in the order of
+:data:`SOURCE_PREFERENCE`, and an entry with unknown SMT state (only in the HS06
+tables) is a last resort.
 """
 
 import csv
@@ -37,6 +36,11 @@ from DIRAC import S_ERROR, S_OK, gLogger
 
 #: The pre-aggregated snapshot bundled with DIRACCommon
 DATA_FILE = Path(DIRACCommon.__file__).parent / "WorkloadManagementSystem" / "Client" / "data" / "HS23scores.csv"
+
+#: The sources of the table, most preferred first: the dedicated benchmarks, then the
+#: job probes for the models they miss (the job probes run on shared production nodes and
+#: score a model differently), then the legacy HS06 results
+SOURCE_PREFERENCE = ("HS23", "HS23-jobprobes", "HS06")
 
 #: CPU model strings in the table do not always match what /proc/cpuinfo
 #: reports. Keys and values are normalized model names (as returned by
@@ -185,8 +189,8 @@ def lookupScore(models: dict, model: str, smt: bool) -> dict:
     The table is keyed by normalized model name; as a safety net against any
     drift between the generator's normalization and this one, the original
     model strings are matched as a second pass. When several entries of a model
-    match, the HS23 results are preferred to the legacy HS06 ones, and an entry
-    with unknown SMT state (only in the HS06 tables) is a last resort.
+    match, the sources are preferred in the order of :data:`SOURCE_PREFERENCE`,
+    and an entry with unknown SMT state (only in the HS06 tables) is a last resort.
 
     :param models: the models of the table as bundled by :func:`_loadTable`
     :param model: CPU model string, e.g. from /proc/cpuinfo
@@ -199,9 +203,9 @@ def lookupScore(models: dict, model: str, smt: bool) -> dict:
     def _match(modelEntries: list) -> list:
         exactSmt = [entry for entry in modelEntries if entry["smt"] == int(smt)]
         unknownSmt = [entry for entry in modelEntries if entry["smt"] is None]
-        # exact SMT match first, HS23 results preferred to HS06 ones
+        # exact SMT match first, then the sources in order of preference
         for group in (exactSmt, unknownSmt):
-            for source in ("HS23", "HS06"):
+            for source in SOURCE_PREFERENCE:
                 if match := [entry for entry in group if entry["source"] == source]:
                     return match
         return []

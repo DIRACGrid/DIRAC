@@ -75,11 +75,14 @@ def test_bundledTable(table):
         assert normalizeCpuModel(modelName) == modelName  # normalization is idempotent
         nEntries += len(modelEntries)
         for entry in modelEntries:
-            assert entry["source"] in ("HS23", "HS06")
+            # the normalization of the generator, in DIRACGrid/management, is the same as this one
+            assert normalizeCpuModel(entry["original"]) == modelName
+            assert entry["source"] in HS23Table.SOURCE_PREFERENCE
             assert entry["smt"] in (0, 1, None)  # unknown only in the HS06 tables
             assert 1.0 < entry["score_per_core"] < 200.0
             assert entry["measurements"] >= 0 and entry["rows"] >= 1
-    assert any(entry["source"] == "HS06" for modelEntries in table["models"].values() for entry in modelEntries)
+    sources = {entry["source"] for modelEntries in table["models"].values() for entry in modelEntries}
+    assert sources == set(HS23Table.SOURCE_PREFERENCE)
     assert nEntries > 200
 
 
@@ -107,6 +110,38 @@ def test_lookupScore_hs23PreferredToHS06(table):
     # a model of both tables: the HS23 result is preferred at equal SMT state
     result = lookupScore(table["models"], "Intel(R) Xeon(R) CPU E5-2630 v4 @ 2.20GHz", True)
     assert result["Source"] == "HS23"
+
+
+def test_lookupScore_hs23PreferredToJobprobes(table):
+    # a model of both HS23 files: the dedicated benchmark is preferred to the job probes
+    models = {
+        "EPYC7302": [
+            {"original": "AMD EPYC 7302", "smt": 1, "source": "HS23-jobprobes", "score_per_core": 17.0},
+            {"original": "AMD EPYC 7302", "smt": 1, "source": "HS23", "score_per_core": 15.3},
+            {"original": "AMD EPYC 7302", "smt": 0, "source": "HS23", "score_per_core": 23.9},
+        ]
+    }
+    result = lookupScore(models, "AMD EPYC 7302 16-Core Processor", True)
+    assert result["Source"] == "HS23"
+    assert result["Score"] == 15.3
+    assert lookupScore(table["models"], "AMD EPYC 7302 16-Core Processor", True)["Source"] == "HS23"
+
+
+def test_lookupScore_jobprobes(table):
+    # the job probes are the fallback for the models (at the node's SMT state) missing from the
+    # dedicated benchmarks, preferred to the legacy HS06 results
+    models = {
+        "E5-2620V4": [
+            {"original": "E5-2620 v4", "smt": 1, "source": "HS06", "score_per_core": 11.6},
+            {"original": "E5-2620 v4", "smt": 1, "source": "HS23-jobprobes", "score_per_core": 10.4},
+        ]
+    }
+    result = lookupScore(models, "Intel(R) Xeon(R) CPU E5-2620 v4 @ 2.10GHz", True)
+    assert result["Source"] == "HS23-jobprobes"
+    assert result["Score"] == 10.4
+    # a dedicated benchmark with SMT disabled is not used for a node with SMT enabled
+    result = lookupScore(table["models"], "Intel(R) Xeon(R) CPU E5520 @ 2.27GHz", True)
+    assert result["Source"] == "HS23-jobprobes"
 
 
 def test_lookupScore_normalization(table):
