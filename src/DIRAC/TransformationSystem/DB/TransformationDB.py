@@ -153,6 +153,7 @@ class TransformationDB(DB):
         connection=False,
         inputMetaQuery=None,
         outputMetaQuery=None,
+        shifterProxy="",
     ):
         """Add new transformation definition including its input streams"""
         connection = self.__getConnection(connection)
@@ -251,9 +252,13 @@ class TransformationDB(DB):
                     return self.deleteTransformation(transID, connection=connection)
 
         # Add files to the DataFiles table
-        catalog = FileCatalog()
         if addFiles and inputMetaQuery:
-            res = catalog.findFilesByMetadata(inputMetaQuery)
+            if shifterProxy:
+                res = pythonCall(120, self._findFilesWithShifterProxy, inputMetaQuery, shifterProxy)
+                if res["OK"]:
+                    res = res["Value"]
+            else:
+                res = FileCatalog().findFilesByMetadata(inputMetaQuery)
             if not res["OK"]:
                 gLogger.error("Failed to find files to be added to the transformation", res["Message"])
                 return res
@@ -277,6 +282,14 @@ class TransformationDB(DB):
 
         self.__updateTransformationLogging(transID, message, author, connection=connection)
         return S_OK(transID)
+
+    @staticmethod
+    def _findFilesWithShifterProxy(inputMetaQuery, shifterProxy):
+        """Query the catalog in a subprocess with the configured shifter proxy."""
+        res = setupShifterProxyInEnv(shifterProxy)
+        if not res["OK"]:
+            return res
+        return FileCatalog().findFilesByMetadata(inputMetaQuery)
 
     @convertToReturnValue
     def getTransformations(
