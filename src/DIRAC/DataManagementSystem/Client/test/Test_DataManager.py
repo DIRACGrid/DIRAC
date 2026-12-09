@@ -71,3 +71,19 @@ def test_removeReplicaFromCatalogCleanupFailure(dataManager, cleanupResult):
     assert result["OK"]
     assert lfn in result["Value"]["Failed"]
     assert lfn not in result["Value"]["Successful"]
+
+
+def test_removeReplicaFromCatalogLastReplicaRemovalFailure(dataManager):
+    """A failed removal of the last replica must not trigger cleanup of the (still-existing) entry."""
+    lfn = "/vo/file"
+    dataManager.fileCatalog.getReplicas.return_value = S_OK(
+        {"Successful": {lfn: {"Test-SE": "protocol://storage.example/file"}}, "Failed": {}}
+    )
+    dataManager._DataManager__removeCatalogReplica.return_value = S_OK(
+        {"Successful": {}, "Failed": {lfn: "Permission denied"}}
+    )
+
+    result = dataManager.removeReplicaFromCatalog("Test-SE", lfn)
+
+    assert result == S_OK({"Successful": {}, "Failed": {lfn: "Permission denied"}})
+    dataManager.fileCatalog.removeFile.assert_not_called()
