@@ -173,6 +173,25 @@ def test_putAndRegisterRemoveReplica(dm, tempFile):
     assertResult(removeRes, lfn)
 
 
+def test_putAndRegisterRemoveReplicaFromCatalogLastReplica(dm, tempFile, fc):
+    print(
+        "\n\n#########################################################"
+        "################\n\n\t\t\tRemove catalog-only last replica test\n"
+    )
+    lfn = os.path.join(DESTINATION_PATH, f"putAndRegisterRemoveReplicaFromCatalogLastReplica/testFile.{time.time()}")
+    diracSE = "SE-1"
+    putRes = dm.putAndRegister(lfn, tempFile, diracSE)
+    removeReplicaRes = dm.removeReplicaFromCatalog(diracSE, lfn)
+
+    # Check that the put was successful
+    assertResult(putRes, lfn)
+    # Removing the last catalog replica must also remove the now-dangling LFN entry
+    assertResult(removeReplicaRes, lfn)
+    existsRes = fc.exists(lfn)
+    assert existsRes["OK"], existsRes.get("Message", "All OK")
+    assert returnSingleResult(existsRes)["Value"] is False
+
+
 @pytest.mark.parametrize("checkSum", [None, "fakeCks"])
 def test_registerFile(dm, tempFile, checkSum):
     lfn = os.path.join(DESTINATION_PATH, f"registerFile/testFile.{time.time()}")
