@@ -58,4 +58,3 @@ def test_users_without_certificates_are_skipped(iam_service):
 
 def test_convert_user_without_certificates_returns_empty(iam_service):
     assert iam_service.convert_iam_to_voms(_iam_user("no-cert-key")) == {}
-
