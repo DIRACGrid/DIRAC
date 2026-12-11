@@ -2,12 +2,9 @@
 ########################################################################
 """ System Administrator Client Command Line Interface """
 
-import atexit
 import datetime
 import os
 import pprint
-import readline
-import sys
 import time
 
 from DIRAC import gConfig, gLogger
@@ -15,7 +12,6 @@ from DIRAC.Core.Base.CLI import CLI, colorize
 from DIRAC.Core.Security.ProxyInfo import getProxyInfo
 from DIRAC.Core.Utilities import List
 from DIRAC.Core.Utilities.Extensions import extensionsByPriority
-from DIRAC.Core.Utilities.File import mkDir
 from DIRAC.Core.Utilities.PrettyPrint import printTable
 from DIRAC.Core.Utilities.PromptUser import promptUser
 from DIRAC.FrameworkSystem.Client.ComponentInstaller import gComponentInstaller
@@ -48,14 +44,7 @@ class SystemAdministratorClientCLI(CLI):
         self.homeDir = ""
         self.runitComponents = ["service", "agent", "executor", "consumer"]
 
-        # store history
-        histfilename = os.path.basename(sys.argv[0])
-        historyFile = os.path.expanduser(f"~/.dirac/{histfilename[0:-3]}.history")
-        mkDir(os.path.dirname(historyFile))
-        if os.path.isfile(historyFile):
-            readline.read_history_file(historyFile)
-        readline.set_history_length(1000)
-        atexit.register(readline.write_history_file, historyFile)
+        self.initHistory()
 
     def __setHost(self, host):
         hostList = host.split(":")

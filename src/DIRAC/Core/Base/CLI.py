@@ -7,12 +7,14 @@
     several utilities and signal handlers of general purpose.
 """
 
+import atexit
 import cmd
 import sys
 import os
 import signal
 
 from DIRAC import gLogger
+from DIRAC.Core.Utilities.File import mkDir
 
 gColors = {"red": 1, "green": 2, "yellow": 3, "blue": 4}
 
@@ -41,6 +43,22 @@ class CLI(cmd.Cmd):
         cmd.Cmd.__init__(self)
         self.indentSpace = 20
         self._initSignals()
+
+    def initHistory(self, name=None):
+        """Load and register saving of the readline history in ~/.dirac/<name>.history
+
+        :param str name: history file base name, defaults to the name of the running script
+        """
+        import readline
+
+        if not name:
+            name = os.path.basename(sys.argv[0]).removesuffix(".py")
+        historyFile = os.path.expanduser(f"~/.dirac/{name}.history")
+        mkDir(os.path.dirname(historyFile))
+        if os.path.isfile(historyFile):
+            readline.read_history_file(historyFile)
+        readline.set_history_length(1000)
+        atexit.register(readline.write_history_file, historyFile)
 
     def _handleSignal(self, sig, frame):
         print("\nReceived signal", sig, ", exiting ...")
@@ -137,4 +155,4 @@ class CLI(cmd.Cmd):
             except Exception:
                 print(f"There's no such {command} command")
                 return
-            self.printPair(command, obj.__doc__[1:])
+            self.printPair(command, obj.__doc__.lstrip("\n"))
