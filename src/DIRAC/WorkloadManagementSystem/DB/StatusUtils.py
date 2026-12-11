@@ -1,8 +1,12 @@
 from DIRAC import S_ERROR, S_OK, gLogger
+from DIRAC.Core.Utilities.List import breakListIntoChunks
 from DIRAC.Core.Utilities.ObjectLoader import ObjectLoader
 from DIRAC.WorkloadManagementSystem.Client import JobStatus
 from DIRAC.WorkloadManagementSystem.Service.JobPolicy import RIGHT_DELETE, RIGHT_KILL
 from DIRAC.WorkloadManagementSystem.Utilities.jobAdministration import _filterJobStateTransition
+
+# Maximum number of jobs killed or deleted with a single set of statements
+BULK_CHUNK_SIZE = 1000
 
 
 def _deleteJobs(jobIDs, force=False, *, jobdb, taskqueuedb):
@@ -17,6 +21,7 @@ def _deleteJobs(jobIDs, force=False, *, jobdb, taskqueuedb):
     if not result["OK"]:
         gLogger.warn("Failed to set jobs Deleted status", result["Message"])
         return result
+    gLogger.verbose("Jobs deleted", str(jobIDs))
 
     if not (result := taskqueuedb.deleteJobs(jobIDs))["OK"]:
         gLogger.warn("Failed to delete jobs from the TaskQueue", result["Message"])
@@ -37,12 +42,14 @@ def _killJobs(jobIDs, sendKillCommand=True, force=False, *, jobdb, taskqueuedb):
             gLogger.warn("Failed to set jobs Kill command", result["Message"])
             return result
 
-    gLogger.info("Jobs marked for termination", f"(n={len(jobIDs)})")
     result = jobdb.setJobAttributes(
         jobIDs, ["Status", "MinorStatus"], [JobStatus.KILLED, "Marked for termination"], update=True, force=force
     )
     if not result["OK"]:
         gLogger.warn("Failed to set jobs Killed status", result["Message"])
+        return result
+    gLogger.info("Jobs marked for termination", f"(n={len(jobIDs)})")
+    gLogger.verbose("Jobs marked for termination", str(jobIDs))
     if not (result := taskqueuedb.deleteJobs(jobIDs))["OK"]:
         gLogger.warn("Failed to delete jobs from the TaskQueue", result["Message"])
 
@@ -95,15 +102,17 @@ def kill_delete_jobs(
             # Get the jobs allowed to transition to the Deleted state
             deleteJobList.extend(_filterJobStateTransition(jobStates, JobStatus.DELETED))
 
-        if killJobList:
-            result = _killJobs(killJobList, force=force, jobdb=jobdb, taskqueuedb=taskqueuedb)
+        # Sorted chunks bound the statement sizes, limit the effect of a failure to one chunk
+        # and make concurrent requests on overlapping jobs lock them in the same order
+        for chunk in breakListIntoChunks(sorted(killJobList), BULK_CHUNK_SIZE):
+            result = _killJobs(chunk, force=force, jobdb=jobdb, taskqueuedb=taskqueuedb)
             if not result["OK"]:
-                badIDs.extend(killJobList)
+                badIDs.extend(chunk)
 
-        if deleteJobList:
-            result = _deleteJobs(deleteJobList, force=force, jobdb=jobdb, taskqueuedb=taskqueuedb)
+        for chunk in breakListIntoChunks(sorted(deleteJobList), BULK_CHUNK_SIZE):
+            result = _deleteJobs(chunk, force=force, jobdb=jobdb, taskqueuedb=taskqueuedb)
             if not result["OK"]:
-                badIDs.extend(deleteJobList)
+                badIDs.extend(chunk)
 
         # Look for jobs that are in the Staging state to send kill signal to the stager
         stagingJobList = [jobID for jobID, sDict in jobStates.items() if sDict["Status"] == JobStatus.STAGING]

@@ -92,6 +92,32 @@ def test_basiChain(tq_cleanup):
     assert result["OK"]
 
 
+def test_deleteJobs(tq_cleanup):
+    """bulk removal of jobs from the task queues"""
+    jobs, tqs = tq_cleanup
+
+    tqDefDict = {"Owner": "userName", "OwnerGroup": "myGroup", "CPUTime": 50000}
+    for jobID in (201, 202, 203):
+        result = tqDB.insertJob(jobID, tqDefDict, 10)
+        assert result["OK"]
+        jobs.append(jobID)
+        result = tqDB.getTaskQueueForJob(jobID)
+        assert result["OK"]
+        tqs.append(result["Value"])
+
+    # 204 is not in any task queue
+    result = tqDB.deleteJobs([201, 202, 204])
+    assert result["OK"], result
+    assert sorted(result["Value"]) == [201, 202]
+    for jobID, inTQ in ((201, False), (202, False), (203, True)):
+        result = tqDB.getTaskQueueForJob(jobID)
+        assert result["OK"] is inTQ
+
+    result = tqDB.deleteJobs([])
+    assert result["OK"]
+    assert result["Value"] == []
+
+
 def test_chainWithParameter(tq_cleanup):
     """put - remove with parameters"""
     jobs, tqs = tq_cleanup
