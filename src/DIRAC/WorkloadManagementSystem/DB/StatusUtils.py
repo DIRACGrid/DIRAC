@@ -42,6 +42,59 @@ def _deleteJob(jobID, force=False, *, jobdb, taskqueuedb, pilotagentsdb):
     return S_OK()
 
 
+def deleteJobsBulk(jobIDs, force=False, *, jobdb, taskqueuedb, pilotagentsdb):
+    """Bulk delete multiple jobs by setting status to "Deleted"
+    and removing pilots that have no remaining jobs.
+
+    Optimized for large-scale deletions (e.g., TransformationCleaningAgent).
+    Uses batch database operations instead of per-job calls.
+
+    :param list jobIDs: list of job IDs to delete
+    :param bool force: force status update
+    :return: S_OK()/S_ERROR()
+    """
+    if not jobIDs:
+        return S_OK()
+
+    # Bulk set job status
+    result = jobdb.setJobsMajorStatus(jobIDs, JobStatus.DELETED, force=force, update=True)
+    if not result["OK"]:
+        gLogger.warn("Failed to set jobs Deleted status", result["Message"])
+        return result
+
+    # Bulk delete jobs from TaskQueue
+    result = taskqueuedb.deleteJobs(jobIDs)
+    if not result["OK"]:
+        gLogger.warn("Failed to delete jobs from the TaskQueue", result["Message"])
+
+    # Collect all pilots for these jobs and clean up orphaned pilots
+    allPilots = set()
+    for jobID in jobIDs:
+        result = pilotagentsdb.getPilotsForJobID(jobID)
+        if not result["OK"]:
+            gLogger.error("Failed to get Pilots for JobID", result["Message"])
+            continue
+        allPilots.update(result["Value"])
+
+    # Find pilots with no remaining jobs and collect their references
+    pilotsToDelete = []
+    for pilot in allPilots:
+        result = pilotagentsdb.getJobsForPilot(pilot)
+        if not result["OK"]:
+            gLogger.error("Failed to get jobs for pilot", result["Message"])
+            continue
+        if not result["Value"]:  # if pilot has no jobs, mark for deletion
+            pilotsToDelete.append(pilot)
+
+    # Bulk delete orphaned pilots
+    if pilotsToDelete:
+        result = pilotagentsdb.deletePilots(pilotsToDelete)
+        if not result["OK"]:
+            gLogger.error("Failed to delete pilots from PilotAgentsDB", result["Message"])
+
+    return S_OK()
+
+
 def _killJob(jobID, sendKillCommand=True, force=False, *, jobdb, taskqueuedb):
     """Kill one job
 

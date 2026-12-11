@@ -39,7 +39,7 @@ from DIRAC.WorkloadManagementSystem.Service.JobPolicy import (
     RIGHT_DELETE,
     RIGHT_KILL,
 )
-from DIRAC.WorkloadManagementSystem.DB.StatusUtils import kill_delete_jobs
+from DIRAC.WorkloadManagementSystem.DB.StatusUtils import kill_delete_jobs, deleteJobsBulk
 
 # # agent's name
 AGENT_NAME = "Transformation/TransformationCleaningAgent"
@@ -687,34 +687,17 @@ class TransformationCleaningAgent(AgentModule):
             jobdb=self.jobDB,
             taskqueuedb=self.taskQueueDB,
             pilotagentsdb=self.pilotAgentsDB,
-            storagemanagementdb=self.storageManagementDB,
         )
         # Prevent 0 job IDs
         jobIDs = [int(j) for j in transJobIDs if int(j)]
         allRemove = True
         for jobList in breakListIntoChunks(jobIDs, 1000):
-            res = kill_delete_jobs(RIGHT_KILL, jobList, force=True, **db_kwargs)
-            if res["OK"]:
-                self.log.info(f"Successfully killed {len(jobList)} jobs from WMS")
-            elif ("InvalidJobIDs" in res) and ("NonauthorizedJobIDs" not in res) and ("FailedJobIDs" not in res):
-                self.log.info("Found jobs which did not exist in the WMS", f"(n={len(res['InvalidJobIDs'])})")
-            elif "NonauthorizedJobIDs" in res:
-                self.log.error("Failed to kill jobs because not authorized", f"(n={len(res['NonauthorizedJobIDs'])})")
-                allRemove = False
-            elif "FailedJobIDs" in res:
-                self.log.error("Failed to kill jobs", f"(n={len(res['FailedJobIDs'])})")
-                allRemove = False
-
-            res = kill_delete_jobs(RIGHT_DELETE, jobList, force=True, **db_kwargs)
+            # Bulk delete jobs - more efficient than kill_delete_jobs per-job loop
+            res = deleteJobsBulk(jobList, force=True, **db_kwargs)
             if res["OK"]:
                 self.log.info("Successfully deleted jobs from WMS", f"(n={len(jobList)})")
-            elif ("InvalidJobIDs" in res) and ("NonauthorizedJobIDs" not in res) and ("FailedJobIDs" not in res):
-                self.log.info("Found jobs which did not exist in the WMS", f"(n={len(res['InvalidJobIDs'])})")
-            elif "NonauthorizedJobIDs" in res:
-                self.log.error("Failed to delete jobs because not authorized", f"(n={len(res['NonauthorizedJobIDs'])})")
-                allRemove = False
-            elif "FailedJobIDs" in res:
-                self.log.error("Failed to delete jobs", f"(n={len(res['FailedJobIDs'])})")
+            else:
+                self.log.error("Failed to delete jobs from WMS", res["Message"])
                 allRemove = False
 
         if not allRemove:

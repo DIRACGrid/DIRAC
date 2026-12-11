@@ -1185,6 +1185,58 @@ class TaskQueueDB(DB):
         self.__deleteTQWithDelay.add(tqId, 300, (tqId, tqOwner, tqOwnerGroup))
         return S_OK(True)
 
+    def deleteJobs(self, jobIds, connObj=False):
+        """
+        Delete multiple jobs from the task queues in bulk.
+        Returns a dict with job IDs as keys and boolean values indicating success.
+
+        :param jobIds: list of job IDs to delete
+        :param connObj: optional connection object
+        :return: S_OK(dict of jobId -> success) / S_ERROR
+        """
+        if not jobIds:
+            return S_OK({})
+
+        if not connObj:
+            retVal = self._getConnection()
+            if not retVal["OK"]:
+                return S_ERROR(f"Can't delete jobs: {retVal['Message']}")
+            connObj = retVal["Value"]
+
+        # Get task queue info for all jobs
+        req = "SELECT j.JobId, t.TQId, t.Owner, t.OwnerGroup "
+        req += "FROM tq_TaskQueues t, tq_Jobs j "
+        req += (
+            "WHERE j.JobId IN ("  # nosec B608: parameters are safely prepared
+            + ",".join(["%s"] * len(jobIds))
+            + ") AND t.TQId = j.TQId"
+        )
+        retVal = self._query(req, args=jobIds, conn=connObj)
+        if not retVal["OK"]:
+            return S_ERROR(f"Could not get jobs from task queues: {retVal['Message']}")
+
+        tqData = {}
+        for jobId, tqId, owner, ownerGroup in retVal["Value"]:
+            tqData[jobId] = (tqId, owner, ownerGroup)
+
+        # Delete all jobs in bulk
+        req = (
+            "DELETE FROM tq_Jobs WHERE JobId IN ("  # nosec B608: parameters are safely prepared
+            + ",".join(["%s"] * len(jobIds))
+            + ")"
+        )
+        retVal = self._update(req, args=jobIds, conn=connObj)
+        if not retVal["OK"]:
+            return S_ERROR(f"Could not delete jobs from task queues: {retVal['Message']}")
+
+        # Schedule task queue cleanup for all affected task queues
+        for jobId, (tqId, owner, ownerGroup) in tqData.items():
+            self.__deleteTQWithDelay.add(tqId, 300, (tqId, owner, ownerGroup))
+
+        # Return success for all deleted jobs
+        result = {jobId: True for jobId in tqData.keys()}
+        return S_OK(result)
+
     def getTaskQueueForJob(self, jobId, connObj=False):
         """
         Return TaskQueue for a given Job
