@@ -5,61 +5,46 @@ from DIRAC.WorkloadManagementSystem.Service.JobPolicy import RIGHT_DELETE, RIGHT
 from DIRAC.WorkloadManagementSystem.Utilities.jobAdministration import _filterJobStateTransition
 
 
-def _deleteJob(jobID, force=False, *, jobdb, taskqueuedb, pilotagentsdb):
-    """Set the job status to "Deleted"
-    and remove the pilot that ran and its logging info if the pilot is finished.
+def _deleteJobs(jobIDs, force=False, *, jobdb, taskqueuedb):
+    """Set the status of several jobs to "Deleted" and remove them from the TaskQueue
 
-    :param int jobID: job ID
+    :param list jobIDs: job IDs
     :return: S_OK()/S_ERROR()
     """
-    if not (result := jobdb.setJobStatus(jobID, JobStatus.DELETED, "Checking accounting", force=force))["OK"]:
-        gLogger.warn("Failed to set job Deleted status", result["Message"])
-        return result
-
-    if not (result := taskqueuedb.deleteJob(jobID))["OK"]:
-        gLogger.warn("Failed to delete job from the TaskQueue")
-
-    # if it was the last job for the pilot
-    result = pilotagentsdb.getPilotsForJobID(jobID)
+    result = jobdb.setJobAttributes(
+        jobIDs, ["Status", "MinorStatus"], [JobStatus.DELETED, "Checking accounting"], update=True, force=force
+    )
     if not result["OK"]:
-        gLogger.error("Failed to get Pilots for JobID", result["Message"])
+        gLogger.warn("Failed to set jobs Deleted status", result["Message"])
         return result
-    for pilot in result["Value"]:
-        res = pilotagentsdb.getJobsForPilot(pilot)
-        if not res["OK"]:
-            gLogger.error("Failed to get jobs for pilot", res["Message"])
-            return res
-        if not res["Value"]:  # if list of jobs for pilot is empty, delete pilot
-            result = pilotagentsdb.getPilotInfo(pilotID=pilot)
-            if not result["OK"]:
-                gLogger.error("Failed to get pilot info", result["Message"])
-                return result
-            ret = pilotagentsdb.deletePilot(result["Value"]["PilotJobReference"])
-            if not ret["OK"]:
-                gLogger.error("Failed to delete pilot from PilotAgentsDB", ret["Message"])
-                return ret
+
+    if not (result := taskqueuedb.deleteJobs(jobIDs))["OK"]:
+        gLogger.warn("Failed to delete jobs from the TaskQueue", result["Message"])
 
     return S_OK()
 
 
-def _killJob(jobID, sendKillCommand=True, force=False, *, jobdb, taskqueuedb):
-    """Kill one job
+def _killJobs(jobIDs, sendKillCommand=True, force=False, *, jobdb, taskqueuedb):
+    """Kill several jobs
 
-    :param int jobID: job ID
+    :param list jobIDs: job IDs
     :param bool sendKillCommand: send kill command
 
     :return: S_OK()/S_ERROR()
     """
     if sendKillCommand:
-        if not (result := jobdb.setJobCommand(jobID, "Kill"))["OK"]:
-            gLogger.warn("Failed to set job Kill command", result["Message"])
+        if not (result := jobdb.setJobsCommand(jobIDs, "Kill"))["OK"]:
+            gLogger.warn("Failed to set jobs Kill command", result["Message"])
             return result
 
-    gLogger.info("Job marked for termination", jobID)
-    if not (result := jobdb.setJobStatus(jobID, JobStatus.KILLED, "Marked for termination", force=force))["OK"]:
-        gLogger.warn("Failed to set job Killed status", result["Message"])
-    if not (result := taskqueuedb.deleteJob(jobID))["OK"]:
-        gLogger.warn("Failed to delete job from the TaskQueue", result["Message"])
+    gLogger.info("Jobs marked for termination", f"(n={len(jobIDs)})")
+    result = jobdb.setJobAttributes(
+        jobIDs, ["Status", "MinorStatus"], [JobStatus.KILLED, "Marked for termination"], update=True, force=force
+    )
+    if not result["OK"]:
+        gLogger.warn("Failed to set jobs Killed status", result["Message"])
+    if not (result := taskqueuedb.deleteJobs(jobIDs))["OK"]:
+        gLogger.warn("Failed to delete jobs from the TaskQueue", result["Message"])
 
     return S_OK()
 
@@ -78,6 +63,7 @@ def kill_delete_jobs(
     """Kill (== set the status to "KILLED") or delete (== set the status to "DELETED") jobs as necessary
 
     :param str right: RIGHT_KILL or RIGHT_DELETE
+    :param pilotagentsdb: unused, kept for backward compatibility
 
     :return: S_OK()/S_ERROR()
     """
@@ -91,11 +77,6 @@ def kill_delete_jobs(
         if not result["OK"]:
             return result
         taskqueuedb = result["Value"]()
-    if pilotagentsdb is None:
-        result = ObjectLoader().loadObject("WorkloadManagementSystem.DB.PilotAgentsDB", "PilotAgentsDB")
-        if not result["OK"]:
-            return result
-        pilotagentsdb = result["Value"]()
 
     badIDs = []
 
@@ -114,15 +95,15 @@ def kill_delete_jobs(
             # Get the jobs allowed to transition to the Deleted state
             deleteJobList.extend(_filterJobStateTransition(jobStates, JobStatus.DELETED))
 
-        for jobID in killJobList:
-            result = _killJob(jobID, force=force, jobdb=jobdb, taskqueuedb=taskqueuedb)
+        if killJobList:
+            result = _killJobs(killJobList, force=force, jobdb=jobdb, taskqueuedb=taskqueuedb)
             if not result["OK"]:
-                badIDs.append(jobID)
+                badIDs.extend(killJobList)
 
-        for jobID in deleteJobList:
-            result = _deleteJob(jobID, force=force, jobdb=jobdb, taskqueuedb=taskqueuedb, pilotagentsdb=pilotagentsdb)
+        if deleteJobList:
+            result = _deleteJobs(deleteJobList, force=force, jobdb=jobdb, taskqueuedb=taskqueuedb)
             if not result["OK"]:
-                badIDs.append(jobID)
+                badIDs.extend(deleteJobList)
 
         # Look for jobs that are in the Staging state to send kill signal to the stager
         stagingJobList = [jobID for jobID, sDict in jobStates.items() if sDict["Status"] == JobStatus.STAGING]

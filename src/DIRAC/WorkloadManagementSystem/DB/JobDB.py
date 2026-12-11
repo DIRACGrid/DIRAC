@@ -1221,6 +1221,22 @@ class JobDB(DB):
         args = (jobID, command, arguments)
         return self._update(req, args=args)
 
+    def setJobsCommand(self, jobIDs, command, arguments=""):
+        """Store the same command for several jobs, to be passed with their next heart beat
+
+        Identical commands already received in the same second are ignored rather than
+        failing the whole batch.
+        """
+        if not jobIDs:
+            return S_OK(0)
+        # A single multi-row INSERT: executemany cannot batch rows containing UTC_TIMESTAMP()
+        req = "INSERT IGNORE INTO JobCommands (JobID,Command,Arguments,ReceptionTime) VALUES "
+        req += ",".join(["(%s,%s,%s,UTC_TIMESTAMP())"] * len(jobIDs))
+        args = []
+        for jobID in jobIDs:
+            args.extend((int(jobID), command, arguments))
+        return self._update(req, args=args)
+
     #####################################################################################
     def getJobCommand(self, jobID, status=JobStatus.RECEIVED):
         """Get a command to be passed to the job together with the next heart beat"""

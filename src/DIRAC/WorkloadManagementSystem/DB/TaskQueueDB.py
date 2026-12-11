@@ -1185,6 +1185,39 @@ class TaskQueueDB(DB):
         self.__deleteTQWithDelay.add(tqId, 300, (tqId, tqOwner, tqOwnerGroup))
         return S_OK(True)
 
+    def deleteJobs(self, jobIds, connObj=False):
+        """
+        Delete several jobs from the task queues
+        Return S_OK( list of job IDs removed from a task queue ) / S_ERROR
+        """
+        if not jobIds:
+            return S_OK([])
+        if not connObj:
+            retVal = self._getConnection()
+            if not retVal["OK"]:
+                return S_ERROR(f"Can't delete jobs: {retVal['Message']}")
+            connObj = retVal["Value"]
+        jobIds = [int(jobId) for jobId in jobIds]
+        placeholders = ",".join(["%s"] * len(jobIds))
+        req = "SELECT j.JobId, t.TQId, t.Owner, t.OwnerGroup "
+        req += "FROM tq_TaskQueues t, tq_Jobs j "
+        req += f"WHERE j.JobId IN ({placeholders}) AND t.TQId = j.TQId"  # nosec B608
+        retVal = self._query(req, args=jobIds, conn=connObj)
+        if not retVal["OK"]:
+            return S_ERROR(f"Could not get jobs from task queues: {retVal['Message']}")
+        data = retVal["Value"]
+        if not data:
+            return S_OK([])
+        foundJobIds = [row[0] for row in data]
+        self.log.verbose("Deleting jobs", f"(n={len(foundJobIds)})")
+        req = f"DELETE FROM tq_Jobs WHERE JobId IN ({','.join(['%s'] * len(foundJobIds))})"  # nosec B608
+        retVal = self._update(req, args=foundJobIds, conn=connObj)
+        if not retVal["OK"]:
+            return S_ERROR(f"Could not delete jobs from task queues: {retVal['Message']}")
+        for tqId, tqOwner, tqOwnerGroup in {row[1:] for row in data}:
+            self.__deleteTQWithDelay.add(tqId, 300, (tqId, tqOwner, tqOwnerGroup))
+        return S_OK(foundJobIds)
+
     def getTaskQueueForJob(self, jobId, connObj=False):
         """
         Return TaskQueue for a given Job
