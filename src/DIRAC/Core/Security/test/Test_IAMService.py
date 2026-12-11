@@ -1,68 +1,61 @@
-import json
-from pathlib import Path
+"""Tests for IAMService on the v9.0 branch.
+
+Only covers the handling of users without certificates. The richer tests on
+integration (voms-role filtering, role-string conversion) rely on helpers that
+are not part of v9.0.
+"""
 
 import pytest
 
-iam_data = json.loads((Path(__file__).parent / "iam_data.json").read_text())
-groups_by_name = {g["displayName"]: g for g in iam_data["groups"]}
+VO = "ctao.dpps.test"
 
 
-@pytest.mark.parametrize(
-    ("group_name", "role_name"),
-    [
-        ("ctao.dpps.test/user", "/ctao.dpps.test/Role=user"),
-        ("ctao.dpps.test/dpps/user", "/ctao.dpps.test/dpps/Role=user"),
-        ("ctao.dpps.test/dpps/pipelines/user", "/ctao.dpps.test/dpps/pipelines/Role=user"),
-        ("ctao.dpps.test/dpps/pipelines/manager", "/ctao.dpps.test/dpps/pipelines/Role=manager"),
-    ],
-)
-def test_group_name_to_role_name(group_name, role_name):
-    from DIRAC.Core.Security.IAMService import IAMService
-
-    assert IAMService._group_name_to_role_string(group_name) == role_name
-
-
-@pytest.mark.parametrize(
-    ("group", "expected"),
-    [
-        (groups_by_name["ctao.dpps.test"], False),
-        (groups_by_name["ctao.dpps.test/dpps"], False),
-        (groups_by_name["ctao.dpps.test/dpps/user"], True),
-        (groups_by_name["ctao.dpps.test/dpps/pipelines"], False),
-        (groups_by_name["ctao.dpps.test/dpps/pipelines/user"], True),
-    ],
-)
-def test_is_voms_roles(group, expected):
-    from DIRAC.Core.Security.IAMService import IAMService
-
-    assert IAMService._is_voms_role(group) == expected
+def _iam_user(user_name, certificates=None, groups=("ctao.dpps.test",)):
+    """Build a minimal SCIM user record as returned by IAM."""
+    indigo = {"attributes": []}
+    if certificates is not None:
+        indigo["certificates"] = certificates
+    return {
+        "id": f"id-{user_name}",
+        "userName": user_name,
+        "name": {"formatted": user_name},
+        "active": True,
+        "emails": [{"value": f"{user_name}@example.org"}],
+        "groups": [{"display": g} for g in groups],
+        "urn:indigo-dc:scim:schemas:IndigoUser": indigo,
+    }
 
 
-def test_users_to_cs():
+def _cert(cn):
+    return {"subjectDn": f"CN={cn}", "issuerDn": "CN=Test CA"}
+
+
+@pytest.fixture
+def iam_service():
     from DIRAC.ConfigurationSystem.Client.Config import gConfig
     from DIRAC.Core.Security.IAMService import IAMService
 
-    vo = "ctao.dpps.test"
     gConfig.setOptionValue("/Resources/IdProviders/dummy/issuer", "https://iam.test.example")
-    gConfig.setOptionValue(f"/Registry/VO/{vo}/IdProvider", "dummy")
+    gConfig.setOptionValue(f"/Registry/VO/{VO}/IdProvider", "dummy")
+    return IAMService(access_token="dummy", vo=VO)
 
-    iam_service = IAMService(access_token="dummy", vo="ctao.dpps.test")
-    # the class uses caching, this prevents it from actually trying to contact an IAM
-    iam_service.iam_users_raw = iam_data["users"]
-    iam_service.iam_groups_raw = iam_data["groups"]
+
+def test_users_without_certificates_are_skipped(iam_service):
+    # the class caches the user dump, so setting it prevents any contact with an IAM
+    iam_service.iam_users_raw = [
+        _iam_user("with-cert", certificates=[_cert("With Cert")]),
+        _iam_user("no-cert-key"),  # no "certificates" entry at all
+        _iam_user("empty-certs", certificates=[]),
+    ]
 
     result = iam_service.getUsers()
-    assert result["OK"]
-    value = result["Value"]
-    assert len(value["Errors"]) == 3
-    assert sum(1 for error in value["Errors"] if "User must have at least one voms role" in error) == 3
-    # 3 users without certificates are purposefully ignored
-    assert len(value["Users"]) == 1
 
-    dpps_user = value["Users"]["/CN=DPPS User"]
-    assert set(dpps_user["Roles"]) == {
-        "/ctao.dpps.test/dpps/Role=user",
-        "/ctao.dpps.test/dpps/pipelines/Role=user",
-        "/ctao.dpps.test/dpps/archive/Role=user",
-        "/ctao.dpps.test/dpps/dataquality/Role=user",
-    }
+    assert result["OK"]
+    assert result["Value"]["Errors"] == []
+    assert list(result["Value"]["Users"]) == ["/CN=With Cert"]
+    assert result["Value"]["Users"]["/CN=With Cert"]["nickname"] == "with-cert"
+
+
+def test_convert_user_without_certificates_returns_empty(iam_service):
+    assert iam_service.convert_iam_to_voms(_iam_user("no-cert-key")) == {}
+
