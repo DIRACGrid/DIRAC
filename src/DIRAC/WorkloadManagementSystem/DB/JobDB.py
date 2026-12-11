@@ -540,12 +540,22 @@ class JobDB(DB):
                         % (jID, jIDStatus["Status"], candidateStatus, nextState),
                     )
 
-            newStatuses[jID] = nextState
+            newStatuses.setdefault(nextState, []).append(jID)
 
-        cmd = "INSERT INTO Jobs (JobID, Status) VALUES (%s, %s) ON DUPLICATE KEY UPDATE Status=VALUES(Status)"
-        if update:
-            cmd += ", LastUpdateTime=UTC_TIMESTAMP()"
-        return self._updatemany(cmd, data=newStatuses.items())
+        # One UPDATE per target status: an UPDATE cannot re-create a job removed meanwhile, and the
+        # sorted IDs make concurrent bulk updates of overlapping jobs lock rows in the same order
+        updated = 0
+        for status, jobIDs in newStatuses.items():
+            jobIDs = sorted(jobIDs)
+            cmd = "UPDATE Jobs SET Status=%s"
+            if update:
+                cmd += ", LastUpdateTime=UTC_TIMESTAMP()"
+            cmd += f" WHERE JobID IN ({','.join(['%s'] * len(jobIDs))})"  # nosec B608
+            res = self._update(cmd, args=[status] + jobIDs)
+            if not res["OK"]:
+                return res
+            updated += res["Value"]
+        return S_OK(updated)
 
     def setJobStatus(self, jobID, status="", minorStatus="", applicationStatus="", force=False):
         """Set status of the job specified by its jobID"""
