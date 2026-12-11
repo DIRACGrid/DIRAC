@@ -44,16 +44,16 @@ class CLI(cmd.Cmd):
         self.indentSpace = 20
         self._initSignals()
 
-    def initHistory(self, name=None):
-        """Load and register saving of the readline history in ~/.dirac/<name>.history
+    def initHistory(self, history_file_name: str | None = None) -> None:
+        """Load and register saving of the readline history in ~/.dirac/<history_file_name>.history
 
-        :param str name: history file base name, defaults to the name of the running script
+        :param history_file_name: history file base name, defaults to the name of the running script
         """
         import readline
 
-        if not name:
-            name = os.path.basename(sys.argv[0]).removesuffix(".py")
-        historyFile = os.path.expanduser(f"~/.dirac/{name}.history")
+        if not history_file_name:
+            history_file_name = os.path.basename(sys.argv[0]).removesuffix(".py")
+        historyFile = os.path.expanduser(f"~/.dirac/{history_file_name}.history")
         mkDir(os.path.dirname(historyFile))
         if os.path.isfile(historyFile):
             readline.read_history_file(historyFile)
