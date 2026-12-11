@@ -2,6 +2,7 @@
 """
 M2Crypto SSLTransport Library
 """
+import errno
 import os
 import socket
 from M2Crypto import SSL, threading as M2Threading
@@ -119,6 +120,11 @@ class SSLTransport(BaseTransport):
         # Get all available addresses (IPv6 and IPv4) and try them in order
         try:
             addrInfoList = socket.getaddrinfo(host, port, socket.AF_UNSPEC, socket.SOCK_STREAM)
+        except socket.gaierror as e:
+            if e.errno == socket.EAI_AGAIN:
+                # Tagged so that the caller knows the server itself is not at fault
+                return S_ERROR(errno.EAGAIN, f"DNS lookup failed {e!r}")
+            return S_ERROR(f"DNS lookup failed {e!r}")
         except OSError as e:
             return S_ERROR(f"DNS lookup failed {e!r}")
         for family, _socketType, _proto, _canonname, socketAddress in addrInfoList:

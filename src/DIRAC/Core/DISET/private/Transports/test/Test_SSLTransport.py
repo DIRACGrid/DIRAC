@@ -1,9 +1,12 @@
 """ Test the SSLTransport mechanism """
+import errno
 import os
 import selectors
+import socket
 import threading
 
 from diraccfg import CFG
+import pytest
 from pytest import fixture
 
 from DIRAC.ConfigurationSystem.Client.ConfigurationData import gConfigurationData
@@ -221,3 +224,22 @@ def test_getRemoteInfo(create_serverAndClient):
         assert peerCreds["x509Chain"].getNumCertsInChain()["Value"] == 2
         assert peerCreds["isProxy"] is True
         assert peerCreds["isLimitedProxy"] is False
+
+
+@pytest.mark.parametrize(
+    "gaiErrno, expectedErrno",
+    [(socket.EAI_AGAIN, errno.EAGAIN), (socket.EAI_NONAME, 0)],
+)
+def test_dnsFailureErrno(monkeypatch, gaiErrno, expectedErrno):
+    """Only transient DNS failures are reported with EAGAIN, so that the client does not ban the URL"""
+
+    def failingGetaddrinfo(*args, **kwargs):
+        raise socket.gaierror(gaiErrno, "DNS failure")
+
+    monkeypatch.setattr(M2SSLTransport.socket, "getaddrinfo", failingGetaddrinfo)
+    # The SSL context is not used before the name is resolved
+    clientTransport = M2SSLTransport.SSLTransport(("server.invalid", PORT_NUMBER), bServerMode=False, ctx=object())
+    res = clientTransport.initAsClient()
+    assert not res["OK"]
+    assert res["Errno"] == expectedErrno
+    assert "DNS lookup failed" in res["Message"]

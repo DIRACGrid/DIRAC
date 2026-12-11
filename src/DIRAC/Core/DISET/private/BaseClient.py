@@ -1,6 +1,8 @@
 """ This module exposes the BaseClient class,
     which serves as base for InnerRPCClient and TransferClient.
 """
+import errno
+import random
 import time
 
 import _thread
@@ -460,6 +462,18 @@ and this is thread {cThID}
                 gLogger.warn("Issue getting socket:", f"{transport} : {self.__URLTuple} : {retVal['Message']}")
                 # We try at most __nbOfRetry each URLs
                 if self.__retry < self.__nbOfRetry * self.__nbOfUrls - 1:
+                    if retVal.get("Errno") == errno.EAGAIN:
+                        # The name could not be resolved for now: this is a problem on the client side
+                        # (typically a DNS server dropping queries), so banning the URL and moving to the
+                        # next one would not help. Wait a little and retry the same URL instead.
+                        self.__retry += 1
+                        retryDelay = random.uniform(0.5, 2)  # nosec B311
+                        gLogger.info(
+                            "Retry connection after transient DNS failure",
+                            f": {self.__retry} to {self.serviceURL} in {retryDelay:.1f} seconds",
+                        )
+                        time.sleep(retryDelay)
+                        return self._connect()
                     # Recompose the URL (why not using self.serviceURL ? )
                     url = "%s://%s:%d/%s" % (
                         self.__URLTuple[0],
