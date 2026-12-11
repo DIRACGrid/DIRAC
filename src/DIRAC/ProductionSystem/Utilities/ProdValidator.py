@@ -91,10 +91,6 @@ class ProdValidator:
             if meta not in MetaTypeDict:
                 msg = f"Metadata {meta} is not defined in the Catalog"
                 return S_ERROR(msg)
-            mtype = MetaTypeDict[meta]
-            if mtype.lower() not in ["varchar(128)", "int", "float"]:
-                msg = f"Metatype {mtype.lower()} is not supported"
-                return S_ERROR(msg)
             if meta not in ParentMetaQueryDict:
                 msg = f"Metadata {meta} is not in parent transformation query"
                 return S_ERROR(msg)
