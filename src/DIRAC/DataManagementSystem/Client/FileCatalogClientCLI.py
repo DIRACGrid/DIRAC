@@ -53,6 +53,8 @@ class FileCatalogClientCLI(CLI):
         self.ul_fs = UnixLikeFileSystem()
         self.ul_dc = DirectoryCompletion(self.ul_fs)
 
+        self.initHistory()
+
     def getPath(self, apath):
         if apath.find("/") == 0:
             path = apath
