@@ -29,9 +29,12 @@ tables) is a last resort.
 import csv
 import os
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import DIRACCommon
+
 from DIRAC import S_ERROR, S_OK, gLogger
 
 #: The pre-aggregated snapshot bundled with DIRACCommon
@@ -45,9 +48,33 @@ SOURCE_PREFERENCE = ("HS23", "HS23-jobprobes", "HS06")
 #: CPU model strings in the table do not always match what /proc/cpuinfo
 #: reports. Keys and values are normalized model names (as returned by
 #: :func:`normalizeCpuModel`). Extend as new mismatches are discovered.
-ALIASES = {}
+ALIASES: dict[str, str] = {}
 
 _LOG = gLogger.getSubLogger("HS23Table")
+
+
+@dataclass(frozen=True)
+class Entry:  # pylint: disable=too-many-instance-attributes,invalid-name
+    """One row of the bundled HS23 table snapshot: the aggregated result for a
+    (normalized CPU model, SMT state, source).
+
+    ``score_per_core`` is the ``# Meas``-weighted mean of ``Score/Ncores`` over
+    the original table rows for this key; ``measurements`` and ``rows`` count
+    the measurements and rows it was aggregated from; ``first_date`` and
+    ``last_date`` span them.
+
+    The field names mirror the CSV column names, which use snake_case (the
+    generator's convention), not the camelCase of the rest of the module.
+    """
+
+    original: str
+    smt: int | None
+    source: str
+    score_per_core: float
+    measurements: int
+    rows: int
+    first_date: str
+    last_date: str
 
 
 def normalizeCpuModel(model: str) -> str:
@@ -162,19 +189,19 @@ def _loadTable() -> dict:
                 sources.append({"url": url, "hash": sourceHash})
             elif line.strip():
                 rows.append(line)
-        models = {}
+        models: dict[str, list[Entry]] = {}
         for row in csv.DictReader(rows):
             models.setdefault(row["cpu"], []).append(
-                {
-                    "original": row["original"],
-                    "smt": int(row["smt"]) if row["smt"] else None,
-                    "source": row["source"],
-                    "score_per_core": float(row["score_per_core"]),
-                    "measurements": int(row["measurements"]),
-                    "rows": int(row["rows"]),
-                    "first_date": row["first_date"],
-                    "last_date": row["last_date"],
-                }
+                Entry(
+                    original=row["original"],
+                    smt=int(row["smt"]) if row["smt"] else None,
+                    source=row["source"],
+                    score_per_core=float(row["score_per_core"]),
+                    measurements=int(row["measurements"]),
+                    rows=int(row["rows"]),
+                    first_date=row["first_date"],
+                    last_date=row["last_date"],
+                )
             )
         if not models:
             raise ValueError("empty table")
@@ -183,7 +210,7 @@ def _loadTable() -> dict:
     return S_OK({"sources": sources, "data_as_of": dataAsOf, "models": models})
 
 
-def lookupScore(models: dict, model: str, smt: bool) -> dict:
+def lookupScore(models: dict[str, Sequence[Entry]], model: str, smt: bool) -> dict:
     """Find the per-core HS23 score for a CPU model and SMT state.
 
     The table is keyed by normalized model name; as a safety net against any
@@ -200,36 +227,37 @@ def lookupScore(models: dict, model: str, smt: bool) -> dict:
     key = normalizeCpuModel(model)
     key = ALIASES.get(key, key)
 
-    def _match(modelEntries: list) -> list:
-        exactSmt = [entry for entry in modelEntries if entry["smt"] == int(smt)]
-        unknownSmt = [entry for entry in modelEntries if entry["smt"] is None]
+    def _match(modelEntries: Sequence[Entry]) -> list[Entry]:
+        exactSmt = [entry for entry in modelEntries if entry.smt == int(smt)]
+        unknownSmt = [entry for entry in modelEntries if entry.smt is None]
         # exact SMT match first, then the sources in order of preference
         for group in (exactSmt, unknownSmt):
             for source in SOURCE_PREFERENCE:
-                if match := [entry for entry in group if entry["source"] == source]:
+                if match := [entry for entry in group if entry.source == source]:
                     return match
         return []
 
     matches = _match(models.get(key, []))
     if not matches:
         # safety net: re-key the models from their original model strings
-        byOriginal = {}
+        byOriginal: dict[str, list[Entry]] = {}
         for modelEntries in models.values():
             for entry in modelEntries:
-                byOriginal.setdefault(normalizeCpuModel(entry["original"]), []).append(entry)
+                byOriginal.setdefault(normalizeCpuModel(entry.original), []).append(entry)
         matches = _match(byOriginal.get(key, []))
     if not matches:
+        _LOG.warn(f"No HS23 score for {model!r} with SMT {'enabled' if smt else 'disabled'}")
         raise LookupError(f"No HS23 score for {model!r} with SMT {'enabled' if smt else 'disabled'}")
 
     return {
-        "Score": matches[0]["score_per_core"],
+        "Score": matches[0].score_per_core,
         "Model": key,
         "SMT": smt,
-        "Source": matches[0]["source"],
+        "Source": matches[0].source,
     }
 
 
-def getHS23Score(nodeInfo: dict = None) -> dict:
+def getHS23Score(nodeInfo: dict | None = None) -> dict:
     """Look up the per-core HS23 score of this node in the bundled table.
 
     :param nodeInfo: node info as returned by :func:`getNodeInfo`; detected if not given

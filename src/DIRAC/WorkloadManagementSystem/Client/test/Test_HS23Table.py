@@ -6,6 +6,7 @@ import pytest
 
 from DIRAC.WorkloadManagementSystem.Client import HS23Table
 from DIRAC.WorkloadManagementSystem.Client.HS23Table import (
+    Entry,
     _getCPUInfo,
     _loadTable,
     getHS23Score,
@@ -76,12 +77,12 @@ def test_bundledTable(table):
         nEntries += len(modelEntries)
         for entry in modelEntries:
             # the normalization of the generator, in DIRACGrid/management, is the same as this one
-            assert normalizeCpuModel(entry["original"]) == modelName
-            assert entry["source"] in HS23Table.SOURCE_PREFERENCE
-            assert entry["smt"] in (0, 1, None)  # unknown only in the HS06 tables
-            assert 1.0 < entry["score_per_core"] < 200.0
-            assert entry["measurements"] >= 0 and entry["rows"] >= 1
-    sources = {entry["source"] for modelEntries in table["models"].values() for entry in modelEntries}
+            assert normalizeCpuModel(entry.original) == modelName
+            assert entry.source in HS23Table.SOURCE_PREFERENCE
+            assert entry.smt in (0, 1, None)  # unknown only in the HS06 tables
+            assert 1.0 < entry.score_per_core < 200.0
+            assert entry.measurements >= 0 and entry.rows >= 1
+    sources = {entry.source for modelEntries in table["models"].values() for entry in modelEntries}
     assert sources == set(HS23Table.SOURCE_PREFERENCE)
     assert nEntries > 200
 
@@ -116,9 +117,9 @@ def test_lookupScore_hs23PreferredToJobprobes(table):
     # a model of both HS23 files: the dedicated benchmark is preferred to the job probes
     models = {
         "EPYC7302": [
-            {"original": "AMD EPYC 7302", "smt": 1, "source": "HS23-jobprobes", "score_per_core": 17.0},
-            {"original": "AMD EPYC 7302", "smt": 1, "source": "HS23", "score_per_core": 15.3},
-            {"original": "AMD EPYC 7302", "smt": 0, "source": "HS23", "score_per_core": 23.9},
+            Entry("AMD EPYC 7302", 1, "HS23-jobprobes", 17.0, 1, 1, "", ""),
+            Entry("AMD EPYC 7302", 1, "HS23", 15.3, 1, 1, "", ""),
+            Entry("AMD EPYC 7302", 0, "HS23", 23.9, 1, 1, "", ""),
         ]
     }
     result = lookupScore(models, "AMD EPYC 7302 16-Core Processor", True)
@@ -132,8 +133,8 @@ def test_lookupScore_jobprobes(table):
     # dedicated benchmarks, preferred to the legacy HS06 results
     models = {
         "E5-2620V4": [
-            {"original": "E5-2620 v4", "smt": 1, "source": "HS06", "score_per_core": 11.6},
-            {"original": "E5-2620 v4", "smt": 1, "source": "HS23-jobprobes", "score_per_core": 10.4},
+            Entry("E5-2620 v4", 1, "HS06", 11.6, 1, 1, "", ""),
+            Entry("E5-2620 v4", 1, "HS23-jobprobes", 10.4, 1, 1, "", ""),
         ]
     }
     result = lookupScore(models, "Intel(R) Xeon(R) CPU E5-2620 v4 @ 2.10GHz", True)
