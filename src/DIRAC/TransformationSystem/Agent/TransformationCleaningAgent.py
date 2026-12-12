@@ -69,7 +69,6 @@ class TransformationCleaningAgent(AgentModule):
         self.metadataClient = None
         # # databases
         self.jobDB = None
-        self.pilotAgentsDB = None
         self.taskQueueDB = None
         self.storageManagementDB = None
         self.sandboxDB = None
@@ -136,11 +135,6 @@ class TransformationCleaningAgent(AgentModule):
         if not result["OK"]:
             return result
         self.jobDB = result["Value"]()
-
-        result = ObjectLoader().loadObject("WorkloadManagementSystem.DB.PilotAgentsDB", "PilotAgentsDB")
-        if not result["OK"]:
-            return result
-        self.pilotAgentsDB = result["Value"]()
 
         result = ObjectLoader().loadObject("WorkloadManagementSystem.DB.TaskQueueDB", "TaskQueueDB")
         if not result["OK"]:
@@ -686,7 +680,6 @@ class TransformationCleaningAgent(AgentModule):
         db_kwargs = dict(
             jobdb=self.jobDB,
             taskqueuedb=self.taskQueueDB,
-            pilotagentsdb=self.pilotAgentsDB,
             storagemanagementdb=self.storageManagementDB,
         )
         # Prevent 0 job IDs

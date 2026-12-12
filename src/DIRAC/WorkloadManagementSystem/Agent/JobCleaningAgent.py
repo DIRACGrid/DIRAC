@@ -55,7 +55,6 @@ class JobCleaningAgent(AgentModule):
         # clients
         self.jobDB = None
         self.taskQueueDB = None
-        self.pilotAgentsDB = None
         self.sandboxDB = None
         self.storageManagementDB = None
 
@@ -78,11 +77,6 @@ class JobCleaningAgent(AgentModule):
         if not result["OK"]:
             return result
         self.taskQueueDB = result["Value"]()
-
-        result = ObjectLoader().loadObject("WorkloadManagementSystem.DB.PilotAgentsDB", "PilotAgentsDB")
-        if not result["OK"]:
-            return result
-        self.pilotAgentsDB = result["Value"]()
 
         result = ObjectLoader().loadObject("WorkloadManagementSystem.DB.SandboxMetadataDB", "SandboxMetadataDB")
         if not result["OK"]:
@@ -271,7 +265,6 @@ class JobCleaningAgent(AgentModule):
                     jobsList,
                     jobdb=self.jobDB,
                     taskqueuedb=self.taskQueueDB,
-                    pilotagentsdb=self.pilotAgentsDB,
                     storagemanagementdb=self.storageManagementDB,
                 )
             if not result["OK"]:
