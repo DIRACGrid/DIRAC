@@ -269,7 +269,6 @@ class StalledJobAgent(AgentModule):
                 force=True,
                 jobdb=self.jobDB,
                 taskqueuedb=self.taskQueueDB,
-                pilotagentsdb=self.pilotAgentsDB,
                 storagemanagementdb=self.storageManagementDB,
             )
             if not res["OK"]:

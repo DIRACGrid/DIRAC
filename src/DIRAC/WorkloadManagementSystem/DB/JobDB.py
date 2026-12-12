@@ -1222,16 +1222,7 @@ class JobDB(DB):
         return S_OK(result)
 
     #####################################################################################
-    def setJobCommand(self, jobID, command, arguments=None):
-        """Store a command to be passed to the job together with the next heart beat"""
-
-        if not arguments:
-            arguments = ""
-        req = "INSERT INTO JobCommands (JobID,Command,Arguments,ReceptionTime) VALUES (%s,%s,%s,UTC_TIMESTAMP())"
-        args = (jobID, command, arguments)
-        return self._update(req, args=args)
-
-    def setJobsCommand(self, jobIDs, command, arguments=""):
+    def setJobsCommand(self, jobIDs: list[int], command: str, arguments: str = "") -> DReturnType[int]:
         """Store the same command for several jobs, to be passed with their next heart beat
 
         Identical commands already received in the same second are ignored rather than

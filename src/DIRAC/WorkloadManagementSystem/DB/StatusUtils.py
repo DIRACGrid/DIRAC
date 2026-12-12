@@ -9,7 +9,7 @@ from DIRAC.WorkloadManagementSystem.Utilities.jobAdministration import _filterJo
 BULK_CHUNK_SIZE = 1000
 
 
-def _deleteJobs(jobIDs, force=False, *, jobdb, taskqueuedb):
+def _deleteJobs(jobIDs: list[int], force=False, *, jobdb, taskqueuedb):
     """Set the status of several jobs to "Deleted" and remove them from the TaskQueue
 
     :param list jobIDs: job IDs
@@ -29,7 +29,7 @@ def _deleteJobs(jobIDs, force=False, *, jobdb, taskqueuedb):
     return S_OK()
 
 
-def _killJobs(jobIDs, sendKillCommand=True, force=False, *, jobdb, taskqueuedb):
+def _killJobs(jobIDs: list[int], sendKillCommand=True, force=False, *, jobdb, taskqueuedb):
     """Kill several jobs
 
     :param list jobIDs: job IDs
@@ -58,19 +58,17 @@ def _killJobs(jobIDs, sendKillCommand=True, force=False, *, jobdb, taskqueuedb):
 
 def kill_delete_jobs(
     right,
-    validJobList,
+    validJobList: list[int | str],
     nonauthJobList=[],
     force=False,
     *,
     jobdb=None,
     taskqueuedb=None,
-    pilotagentsdb=None,
     storagemanagementdb=None,
 ):
     """Kill (== set the status to "KILLED") or delete (== set the status to "DELETED") jobs as necessary
 
     :param str right: RIGHT_KILL or RIGHT_DELETE
-    :param pilotagentsdb: unused, kept for backward compatibility
 
     :return: S_OK()/S_ERROR()
     """

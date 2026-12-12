@@ -15,6 +15,7 @@ from DIRAC.Core.Security import Properties
 from DIRAC.Core.Utilities import List
 from DIRAC.Core.Utilities.DictCache import DictCache
 from DIRAC.Core.Utilities.PrettyPrint import printDict
+from DIRAC.Core.Utilities.ReturnValues import DReturnType
 from DIRAC.FrameworkSystem.Client.Logger import contextLogger
 from DIRAC.WorkloadManagementSystem.private.SharesCorrector import SharesCorrector
 
@@ -1185,7 +1186,7 @@ class TaskQueueDB(DB):
         self.__deleteTQWithDelay.add(tqId, 300, (tqId, tqOwner, tqOwnerGroup))
         return S_OK(True)
 
-    def deleteJobs(self, jobIds, connObj=False):
+    def deleteJobs(self, jobIds: list[int], connObj=False) -> DReturnType[list[int]]:
         """
         Delete several jobs from the task queues
         Return S_OK( list of job IDs removed from a task queue ) / S_ERROR
