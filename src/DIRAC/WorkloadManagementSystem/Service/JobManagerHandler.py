@@ -60,11 +60,6 @@ class JobManagerHandlerMixin:
             return result
         cls.taskQueueDB = result["Value"](parentLogger=cls.log)
 
-        result = ObjectLoader().loadObject("WorkloadManagementSystem.DB.PilotAgentsDB", "PilotAgentsDB")
-        if not result["OK"]:
-            return result
-        cls.pilotAgentsDB = result["Value"](parentLogger=cls.log)
-
         try:
             result = ObjectLoader().loadObject("StorageManagementSystem.DB.StorageManagementDB", "StorageManagementDB")
             if not result["OK"]:
@@ -467,7 +462,6 @@ class JobManagerHandlerMixin:
             force=force,
             jobdb=self.jobDB,
             taskqueuedb=self.taskQueueDB,
-            pilotagentsdb=self.pilotAgentsDB,
             storagemanagementdb=self.storageManagementDB,
         )
 
@@ -505,7 +499,6 @@ class JobManagerHandlerMixin:
             force=force,
             jobdb=self.jobDB,
             taskqueuedb=self.taskQueueDB,
-            pilotagentsdb=self.pilotAgentsDB,
             storagemanagementdb=self.storageManagementDB,
         )
 

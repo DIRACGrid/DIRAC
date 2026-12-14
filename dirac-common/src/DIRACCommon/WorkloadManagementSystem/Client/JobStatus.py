@@ -76,7 +76,7 @@ class JobsStateMachine(StateMachine):
 
         # States transitions
         self.states = {
-            DELETED: State(15),  # final state
+            DELETED: State(15, defState=DELETED),  # final state: no transition out of it
             KILLED: State(14, [DELETED], defState=KILLED),
             FAILED: State(13, [RESCHEDULED, DELETED], defState=FAILED),
             DONE: State(12, [DELETED], defState=DONE),

@@ -355,6 +355,63 @@ def test_setJobsMajorStatus(jobDB):
     assert res["Value"] == {jobID_1: {"Status": JobStatus.RUNNING}, jobID_2: {"Status": JobStatus.CHECKING}}
 
 
+def test_setJobsMajorStatus_deletedIsFinal(jobDB):
+    res = jobDB.insertNewJobIntoDB(jdl, "owner", "ownerGroup", vo="vo")
+    assert res["OK"], res["Message"]
+    jobID = res["JobID"]
+
+    res = jobDB.setJobsMajorStatus([jobID], JobStatus.DELETED, force=True)
+    assert res["OK"], res["Message"]
+    for status in (JobStatus.KILLED, JobStatus.RUNNING, JobStatus.DONE):
+        res = jobDB.setJobsMajorStatus([jobID], status)
+        assert res["OK"], res["Message"]
+        res = jobDB.getJobAttribute(jobID, "Status")
+        assert res["OK"], res["Message"]
+        assert res["Value"] == JobStatus.DELETED
+
+
+def test_setJobsMajorStatus_removedJob(jobDB):
+    """A job removed between reading and writing its status is not re-created"""
+    res = jobDB.insertNewJobIntoDB(jdl, "owner", "ownerGroup", vo="vo")
+    assert res["OK"], res["Message"]
+    jobID = res["JobID"]
+    res = jobDB.getJobsAttributes([jobID], ["Status"])
+    assert res["OK"], res["Message"]
+    statuses = res["Value"]
+    res = jobDB.removeJobFromDB(jobID)
+    assert res["OK"], res["Message"]
+
+    with patch.object(jobDB, "getJobsAttributes", return_value=S_OK(statuses)):
+        res = jobDB.setJobsMajorStatus([jobID], JobStatus.KILLED, force=True)
+    assert res["OK"], res["Message"]
+    res = jobDB.getJobAttributes(jobID)
+    assert res["OK"], res["Message"]
+    assert not res["Value"]
+
+
+def test_setJobsCommand(jobDB):
+    jobIDs = []
+    for _ in range(3):
+        res = jobDB.insertNewJobIntoDB(jdl, "owner", "ownerGroup", vo="vo")
+        assert res["OK"], res["Message"]
+        jobIDs.append(res["JobID"])
+
+    res = jobDB.setJobsCommand(jobIDs, "Kill")
+    assert res["OK"], res["Message"]
+    # The same command again in the same second is ignored rather than failing the batch
+    res = jobDB.setJobsCommand(jobIDs, "Kill")
+    assert res["OK"], res["Message"]
+    for jobID in jobIDs:
+        res = jobDB.getJobCommand(jobID)
+        assert res["OK"], res["Message"]
+        assert res["Value"] == {"Kill": ""}
+        res = jobDB.setJobCommandStatus(jobID, "Kill", "Sent")
+        assert res["OK"], res["Message"]
+
+    res = jobDB.setJobsCommand([], "Kill")
+    assert res["OK"], res["Message"]
+
+
 def test_attributes(jobDB):
     res = jobDB.insertNewJobIntoDB(jdl, "owner", "ownerGroup", vo="vo")
     assert res["OK"], res["Message"]

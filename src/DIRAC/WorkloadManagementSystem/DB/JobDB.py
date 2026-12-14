@@ -540,12 +540,22 @@ class JobDB(DB):
                         % (jID, jIDStatus["Status"], candidateStatus, nextState),
                     )
 
-            newStatuses[jID] = nextState
+            newStatuses.setdefault(nextState, []).append(jID)
 
-        cmd = "INSERT INTO Jobs (JobID, Status) VALUES (%s, %s) ON DUPLICATE KEY UPDATE Status=VALUES(Status)"
-        if update:
-            cmd += ", LastUpdateTime=UTC_TIMESTAMP()"
-        return self._updatemany(cmd, data=newStatuses.items())
+        # One UPDATE per target status: an UPDATE cannot re-create a job removed meanwhile, and the
+        # sorted IDs make concurrent bulk updates of overlapping jobs lock rows in the same order
+        updated = 0
+        for status, jobIDs in newStatuses.items():
+            jobIDs = sorted(jobIDs)
+            cmd = "UPDATE Jobs SET Status=%s"
+            if update:
+                cmd += ", LastUpdateTime=UTC_TIMESTAMP()"
+            cmd += f" WHERE JobID IN ({','.join(['%s'] * len(jobIDs))})"  # nosec B608
+            res = self._update(cmd, args=[status] + jobIDs)
+            if not res["OK"]:
+                return res
+            updated += res["Value"]
+        return S_OK(updated)
 
     def setJobStatus(self, jobID, status="", minorStatus="", applicationStatus="", force=False):
         """Set status of the job specified by its jobID"""
@@ -1212,13 +1222,20 @@ class JobDB(DB):
         return S_OK(result)
 
     #####################################################################################
-    def setJobCommand(self, jobID, command, arguments=None):
-        """Store a command to be passed to the job together with the next heart beat"""
+    def setJobsCommand(self, jobIDs: list[int], command: str, arguments: str = "") -> DReturnType[int]:
+        """Store the same command for several jobs, to be passed with their next heart beat
 
-        if not arguments:
-            arguments = ""
-        req = "INSERT INTO JobCommands (JobID,Command,Arguments,ReceptionTime) VALUES (%s,%s,%s,UTC_TIMESTAMP())"
-        args = (jobID, command, arguments)
+        Identical commands already received in the same second are ignored rather than
+        failing the whole batch.
+        """
+        if not jobIDs:
+            return S_OK(0)
+        # A single multi-row INSERT: executemany cannot batch rows containing UTC_TIMESTAMP()
+        req = "INSERT IGNORE INTO JobCommands (JobID,Command,Arguments,ReceptionTime) VALUES "
+        req += ",".join(["(%s,%s,%s,UTC_TIMESTAMP())"] * len(jobIDs))
+        args = []
+        for jobID in jobIDs:
+            args.extend((int(jobID), command, arguments))
         return self._update(req, args=args)
 
     #####################################################################################
