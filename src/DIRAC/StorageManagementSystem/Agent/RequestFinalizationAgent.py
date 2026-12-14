@@ -1,10 +1,17 @@
-from DIRAC import S_OK, gLogger
+from DIRAC import S_ERROR, S_OK, gLogger
 
 from DIRAC.Core.Base.AgentModule import AgentModule
 from DIRAC.StorageManagementSystem.Client.StorageManagerClient import StorageManagerClient
 from DIRAC.Core.Base.Client import Client
+from DIRAC.WorkloadManagementSystem.Client.JobStateUpdateClient import JobStateUpdateClient
 
 AGENT_NAME = "StorageManagement/RequestFinalizationAgent"
+
+# Clients that know how to reach a service which may have moved to DiracX.
+# A bare Client has no diracxClient so it still uses the DIPS service, which may no longer exist.
+CALLBACK_CLIENTS = {
+    "WorkloadManagement/JobStateUpdate": JobStateUpdateClient,
+}
 
 
 class RequestFinalizationAgent(AgentModule):
@@ -39,7 +46,7 @@ class RequestFinalizationAgent(AgentModule):
             return res
         failedTasks = res["Value"]
         gLogger.info(f"RequestFinalization.clearFailedTasks: Obtained {len(failedTasks)} tasks in the 'Failed' status.")
-        for taskID, (_source, callback, sourceTask) in failedTasks.items():
+        for taskID, (_source, callback, sourceTask) in list(failedTasks.items()):
             if callback and sourceTask:
                 res = self.__performCallback("Failed", callback, sourceTask)
                 if not res["OK"]:
@@ -66,7 +73,7 @@ class RequestFinalizationAgent(AgentModule):
             return res
         doneTasks = res["Value"]
         gLogger.info(f"RequestFinalization.callbackDoneTasks: Obtained {len(doneTasks)} tasks in the 'Done' status.")
-        for taskID, (_source, callback, sourceTask) in doneTasks.items():
+        for taskID, (_source, callback, sourceTask) in list(doneTasks.items()):
             if callback and sourceTask:
                 res = self.__performCallback("Done", callback, sourceTask)
                 if not res["OK"]:
@@ -91,7 +98,7 @@ class RequestFinalizationAgent(AgentModule):
         gLogger.info(
             f"RequestFinalization.callbackStagedTasks: Obtained {len(stagedTasks)} tasks in the 'Staged' status."
         )
-        for taskID, (_source, callback, sourceTask) in stagedTasks.items():
+        for taskID, (_source, callback, sourceTask) in list(stagedTasks.items()):
             if callback and sourceTask:
                 res = self.__performCallback("Done", callback, sourceTask)
                 if not res["OK"]:
@@ -115,10 +122,21 @@ class RequestFinalizationAgent(AgentModule):
             "RequestFinalization.__performCallback: Attempting to perform call back for %s with %s status"
             % (sourceTask, status)
         )
-        client = Client(url=service)
-        gLogger.debug(f"RequestFinalization.__performCallback: Created RPCClient to {service}")
+        if clientClass := CALLBACK_CLIENTS.get(service):
+            client = clientClass()
+            # SourceTaskID is stored as a string, but the WMS callback takes a job ID
+            if isinstance(sourceTask, str) and sourceTask.isdigit():
+                sourceTask = int(sourceTask)
+        else:
+            client = Client(url=service)
+        gLogger.debug(f"RequestFinalization.__performCallback: Created client to {service}")
         gLogger.debug(f"RequestFinalization.__performCallback: Attempting to invoke {method} service method")
-        res = getattr(client, method)(sourceTask, status)
+        try:
+            res = getattr(client, method)(sourceTask, status)
+        except Exception as e:  # pylint: disable=broad-except
+            # One failing callback must not stop the other tasks from being processed
+            gLogger.exception("RequestFinalization.__performCallback: Exception performing callback", lException=e)
+            return S_ERROR(f"Exception performing callback {callback} for {sourceTask}: {e!r}")
         if not res["OK"]:
             gLogger.error("RequestFinalization.__performCallback: Failed to perform callback", res["Message"])
         else:
