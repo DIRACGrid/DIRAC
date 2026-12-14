@@ -170,7 +170,7 @@ def getNodeInfo() -> dict:
     return S_OK({"Model": model, "SMT": smt, "LogicalCPUs": logicalCPUs})
 
 
-def _loadTable() -> dict:
+def loadTable() -> dict:
     """Load the bundled table snapshot (CSV: provenance header, then one row per entry).
 
     :return: S_OK(table dict with ``sources``, ``data_as_of`` and ``models``),
@@ -210,7 +210,7 @@ def _loadTable() -> dict:
     return S_OK({"sources": sources, "data_as_of": dataAsOf, "models": models})
 
 
-def lookupScore(models: dict[str, Sequence[Entry]], model: str, smt: bool) -> dict:
+def lookupScore(models: dict[str, Sequence[Entry]], model: str, smt: bool | None) -> dict:
     """Find the per-core HS23 score for a CPU model and SMT state.
 
     The table is keyed by normalized model name; as a safety net against any
@@ -219,7 +219,7 @@ def lookupScore(models: dict[str, Sequence[Entry]], model: str, smt: bool) -> di
     match, the sources are preferred in the order of :data:`SOURCE_PREFERENCE`,
     and an entry with unknown SMT state (only in the HS06 tables) is a last resort.
 
-    :param models: the models of the table as bundled by :func:`_loadTable`
+    :param models: the models of the table as bundled by :func:`loadTable`
     :param model: CPU model string, e.g. from /proc/cpuinfo
     :param smt: whether SMT/HT is enabled on the node
     :return: dict with ``Score``, ``Model``, ``SMT`` and ``Source``
@@ -272,7 +272,7 @@ def getHS23Score(nodeInfo: dict | None = None) -> dict:
     if nodeInfo["SMT"] is None:
         return S_ERROR("Cannot determine the SMT state of the node")
 
-    result = _loadTable()
+    result = loadTable()
     if not result["OK"]:
         return result
 
