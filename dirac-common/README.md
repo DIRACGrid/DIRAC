@@ -22,6 +22,10 @@ This package solves the circular dependency issue where DiracX needs DIRAC utili
 - `DIRACCommon.WorkloadManagementSystem.Utilities.JobModel`: Pydantic-based job models
 - `DIRACCommon.WorkloadManagementSystem.Utilities.JobStatusUtility`: Job status utilities
 - `DIRACCommon.WorkloadManagementSystem.Utilities.ParametricJob`: Parametric job utilities
+- `DIRACCommon/WorkloadManagementSystem/Client/data/HS23scores.csv`: the pre-aggregated snapshot of
+  the HEPiX benchmark results (HS23 scores and legacy HS06 tables, one row per normalized CPU model,
+  SMT state and source), refreshed by a nightly CI job and read by DIRAC's
+  `WorkloadManagementSystem.Client.HS23Table`
 
 ## Installation
 
