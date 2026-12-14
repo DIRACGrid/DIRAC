@@ -5,6 +5,15 @@ name: HS23 table update
 # HEPiX CSV, using the generator maintained in DIRACGrid/management, and opens
 # or updates a PR whenever the derived table changed (new CPU models or score
 # changes). The PR is never merged automatically.
+#
+# The refresh PR runs the repository's CI on its own: a scheduled run has no
+# pull_request event, so the bot opens the PR from a bot branch in the
+# DIRACGrid/DIRAC fork (the fork allows `pull_request` triggers).
+#
+# The generator runs from DIRACGrid/management's Pixi project (hs23-table/),
+# which is checked out in its own environment and kept fresh by its pixi.lock
+# (renovate + the `exclude-newer` dependency cooldown), so this job never
+# installs dependencies ad hoc.
 
 on:
   schedule:
@@ -33,15 +42,19 @@ jobs:
           path: management
           persist-credentials: false
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
         with:
-          python-version: "3.11"
+          cache: false
+          manifest-path: management/hs23-table/pixi.toml
+          environments: generate
+          locked: true
 
       - name: Generate the table snapshot
+        working-directory: management/hs23-table
+        # The output path is relative to the current directory (management/hs23-table)
         run: |
-          python -m pip install requests
-          python management/hs23-table/generate_hs23_table.py \
-            --output dirac-common/src/DIRACCommon/WorkloadManagementSystem/Client/data/HS23scores.csv
+          pixi run -e generate hs23 \
+            --output ../../../dirac-common/src/DIRACCommon/WorkloadManagementSystem/Client/data/HS23scores.csv
 
       - name: Open or update the PR
         env:
