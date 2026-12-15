@@ -1340,7 +1340,11 @@ class DataManager:
         return S_OK({"Successful": successful, "Failed": failed})
 
     def removeReplicaFromCatalog(self, storageElementName, lfn):
-        """remove :lfn: replica from :storageElementName: SE
+        """Remove the catalog record of the :lfn: replica held at :storageElementName:, without touching storage.
+
+        Because the physical file on :storageElementName: is never deleted, this can leave a file with no
+        catalog entry pointing to it. If it is the last replica, the now dangling LFN entry is also removed
+        from the catalog.
 
         :param self: self reference
         :param str storageElementName: SE name
@@ -1349,9 +1353,6 @@ class DataManager:
         # FIXME: this method is dangerous ans should eventually be removed as well
         # as the script dirac-dms-remove-catalog-replicas
         log = self.log.getSubLogger("removeReplicaFromCatalog")
-        # Remove replica from the file catalog 'lfn' are the file
-        # to be removed 'storageElementName' is the storage where the file is to
-        # be removed
         if isinstance(lfn, (list, dict, set, tuple)):
             lfns = list(lfn)
         else:
@@ -1379,17 +1380,37 @@ class DataManager:
             else:
                 failed[lfn] = reason
         replicaTuples = []
+        danglingLFNs = []
         for lfn, repDict in res["Value"]["Successful"].items():  # can be an iterator
-            if storageElementName not in repDict:
-                # The file doesn't exist at the storage element so don't have to remove
-                # it
-                successful[lfn] = True
-            else:
+            remainingSEs = set(repDict) - {storageElementName}
+            if storageElementName in repDict:
                 replicaTuples.append((lfn, repDict[storageElementName], storageElementName))
+                if not remainingSEs:
+                    # This is the last replica: the catalog entry would dangle, so remove it too
+                    danglingLFNs.append(lfn)
+            elif repDict:
+                # The LFN has replicas, but none at this SE - nothing to unregister here
+                failed[lfn] = f"No replica at {storageElementName}"
+            else:
+                # Already dangling (zero replicas): nothing to unregister, just remove the entry below
+                successful[lfn] = True
+                danglingLFNs.append(lfn)
         log.debug(f"Resolved {len(replicaTuples)} pfns for catalog removal at {storageElementName}.")
-        res = self.__removeCatalogReplica(replicaTuples)
-        failed.update(res["Value"]["Failed"])
-        successful.update(res["Value"]["Successful"])
+        if replicaTuples:
+            res = self.__removeCatalogReplica(replicaTuples)
+            if not res["OK"]:
+                return res
+            failed.update(res["Value"]["Failed"])
+            successful.update(res["Value"]["Successful"])
+        danglingLFNs = [lfn for lfn in danglingLFNs if lfn in successful and lfn not in failed]
+        if danglingLFNs:
+            res = self.fileCatalog.removeFile(danglingLFNs)
+            if not res["OK"]:
+                failed.update(dict.fromkeys(danglingLFNs, f"Failed to remove file from the catalog: {res['Message']}"))
+            else:
+                failed.update(res["Value"]["Failed"])
+            for lfn in failed:
+                successful.pop(lfn, None)
         resDict = {"Successful": successful, "Failed": failed}
         return S_OK(resDict)
 
