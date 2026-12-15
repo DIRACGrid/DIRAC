@@ -326,7 +326,8 @@ class TransformationClientChain(TestClientTransformationTestCase):
         self.assertTrue(res["OK"])
         res = self.transClient.getTransformationLogging(transID)
         self.assertTrue(res["OK"])
-        self.assertAlmostEqual(len(res["Value"]), 4)
+        # 5 entries: created, aParamName, anIntParam, extended, Status updated
+        self.assertAlmostEqual(len(res["Value"]), 5)
 
         # Prevent race condition
         res = self.transClient.setTransformationParameter(transID, "Status", "Idle", currentStatus="NotWhatItShouldBe")
