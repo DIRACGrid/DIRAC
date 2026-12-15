@@ -2,6 +2,12 @@ name: pilot wrapper
 
 on: [push, pull_request]
 
+# The docs-only skip moves here from nothing (this workflow used to run on
+# every push and pull request): the `PilotWrapper` job runs unless every
+# changed file is documentation (or, on pushes, release bookkeeping), and
+# `pilotwrapper-ok` below always reports — a skipped job counts as passed,
+# like GitHub treats skipped required checks.
+
 # A new push to the same branch/PR cancels the previous run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -11,10 +17,52 @@ permissions:
   contents: read
 
 jobs:
-  PilotWrapper:
-    name: PilotWrapper
+  changes:
+    name: changes
     runs-on: ubuntu-latest
     if: github.event_name != 'push' || github.repository == 'DIRACGrid/DIRAC'
+    outputs:
+      integration: ${{ steps.filter.outputs.integration }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == 'pull_request' ]]; then
+              files=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --paginate --jq '.[].filename')
+              ignored='^(docs/|README\.rst$|release\.notes$)'
+          else
+              # On a push the release bookkeeping files are ignored too
+              # (the version bump and releases.cfg, as in integration.yml).
+              ignored='^(docs/|README\.rst$|release\.notes$|src/DIRAC/__init__\.py$|releases\.cfg$)'
+              # A brand-new branch has no previous commit: run everything.
+              if [[ -z "${BEFORE}" || "${BEFORE}" == '0000000000000000000000000000000000000000' ]]; then
+                  files=''
+              else
+                  files=$(git diff --name-only "${BEFORE}" "${GITHUB_SHA}")
+              fi
+          fi
+          # Run the tests unless every changed file matches `ignored`.
+          if [[ -n "${files}" ]] && ! grep -Ev "${ignored}" <<< "${files}" | grep -q .; then
+              echo "integration=false"
+              echo "integration=false" >> "${GITHUB_OUTPUT}"
+          else
+              echo "integration=true"
+              echo "integration=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+  PilotWrapper:
+    name: PilotWrapper
+    needs: changes
+    runs-on: ubuntu-latest
+    if: needs.changes.outputs.integration == 'true' && (github.event_name != 'push' || github.repository == 'DIRACGrid/DIRAC')
 
     strategy:
       fail-fast: False
@@ -61,3 +109,20 @@ jobs:
           # with invalid UTF-8 in the environment. It must be set *inside* the
           # pixi-spawned shell (pixi itself panics on non-UTF-8 env vars).
           pixi run -e ${PYTHON_ENV} bash -c 'export INVALID_UTF8_VAR=$(printf "\xff"); exec python Test_GenerateAndExecutePilotWrapper.py "$1" "$2"' _ "file://$GITHUB_WORKSPACE/src/DIRAC/WorkloadManagementSystem/Utilities/PilotWrapper.py" "file://$GITHUB_WORKSPACE/${PILOT_BRANCH}"
+
+  # The check the branch ruleset requires from this workflow: its name does not
+  # change with the matrix above. It always reports, and is green when the
+  # tests passed or were skipped (docs-only changes). It needs `changes` too:
+  # a failure there must not silently skip the tests.
+  pilotwrapper-ok:
+    name: pilotwrapper-ok
+    if: always()
+    needs: [changes, PilotWrapper]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "${RESULTS}"
+          [[ ! "${RESULTS}" =~ failure|cancelled ]]
