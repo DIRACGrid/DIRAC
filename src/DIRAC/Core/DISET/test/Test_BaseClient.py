@@ -3,9 +3,12 @@ import errno
 
 import pytest
 
+from DIRAC.ConfigurationSystem.Client.ConfigurationData import gConfigurationData
 from DIRAC.Core.DISET.private import BaseClient as BaseClientModule
 from DIRAC.Core.DISET.private.BaseClient import BaseClient
+from DIRAC.Core.Security.test.x509TestUtilities import VOMSPROXY
 from DIRAC.Core.Utilities.ReturnValues import S_ERROR, S_OK
+from diraccfg import CFG
 
 URL = "dips://server.invalid:9135/Framework/Dummy"
 
@@ -24,8 +27,18 @@ def connectWith(monkeypatch):
     sleeps = []
     monkeypatch.setattr(BaseClientModule.time, "sleep", sleeps.append)
     monkeypatch.setattr(BaseClientModule, "getGlobalTransportPool", lambda: FakeTransportPool())
+    # The client needs a valid proxy to pass the transport sanity check
+    proxyString = open(VOMSPROXY).read()
 
     def connectWith(*outcomes):
+        # Reinitialize the configuration.
+        # We do it here rather than at the start of the module
+        # to accommodate for pytest when going through all the DIRAC tests
+        gConfigurationData.localCFG = CFG()
+        gConfigurationData.remoteCFG = CFG()
+        gConfigurationData.mergedCFG = CFG()
+        gConfigurationData.generateNewVersion()
+
         outcomes = list(outcomes)
 
         class FakeTransport:
@@ -39,8 +52,15 @@ def connectWith(monkeypatch):
                 pass
 
         monkeypatch.setitem(BaseClientModule.gProtocolDict["dips"], "transport", FakeTransport)
-        client = BaseClient(URL, useCertificates=False, skipCACheck=True)
-        return client, client._connect(), sleeps
+        client = BaseClient(URL, useCertificates=False, skipCACheck=True, proxyString=proxyString)
+        result = client._connect()
+
+        # Clean the config
+        gConfigurationData.localCFG = CFG()
+        gConfigurationData.remoteCFG = CFG()
+        gConfigurationData.mergedCFG = CFG()
+        gConfigurationData.generateNewVersion()
+        return client, result, sleeps
 
     return connectWith
 
