@@ -1,21 +1,13 @@
 name: Integration tests
 
-on:
-  push:
-    paths-ignore:
-      # Docs
-      - 'docs/**'
-      - 'README.rst'
-      # When push new release
-      - 'release.notes'
-      - 'src/DIRAC/__init__.py'  # It is expected that only the version number will change here
-      - 'releases.cfg'
-  pull_request:
-    paths-ignore:
-      # RPs with docs
-      - 'docs/**'
-      - 'README.rst'
-      - 'release.notes'
+on: [push, pull_request]
+
+# The docs-only skip used to be `paths-ignore` at the workflow level, where no
+# check ever reports and nothing can require the tests before merging. It moves
+# to job level: the `Integration` job runs unless every changed file is
+# documentation (or, on pushes, release bookkeeping), and `integration-ok`
+# below always reports — a skipped job counts as passed, like GitHub treats
+# skipped required checks.
 
 # A new push to the same branch/PR cancels the previous run.
 concurrency:
@@ -26,10 +18,52 @@ permissions:
   contents: read
 
 jobs:
-  Integration:
-    name: Integration
+  changes:
+    name: changes
     runs-on: ubuntu-latest
     if: github.event_name != 'push' || github.repository == 'DIRACGrid/DIRAC'
+    outputs:
+      integration: ${{ steps.filter.outputs.integration }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == 'pull_request' ]]; then
+              files=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --paginate --jq '.[].filename')
+              ignored='^(docs/|README\.rst$|release\.notes$)'
+          else
+              # On a push the release bookkeeping files are ignored too
+              # (the version bump and releases.cfg, see the old paths-ignore).
+              ignored='^(docs/|README\.rst$|release\.notes$|src/DIRAC/__init__\.py$|releases\.cfg$)'
+              # A brand-new branch has no previous commit: run everything.
+              if [[ -z "${BEFORE}" || "${BEFORE}" == '0000000000000000000000000000000000000000' ]]; then
+                  files=''
+              else
+                  files=$(git diff --name-only "${BEFORE}" "${GITHUB_SHA}")
+              fi
+          fi
+          # Run the integration tests unless every changed file matches `ignored`.
+          if [[ -n "${files}" ]] && ! grep -Ev "${ignored}" <<< "${files}" | grep -q .; then
+              echo "integration=false"
+              echo "integration=false" >> "${GITHUB_OUTPUT}"
+          else
+              echo "integration=true"
+              echo "integration=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+  Integration:
+    name: Integration
+    needs: changes
+    runs-on: ubuntu-latest
+    if: needs.changes.outputs.integration == 'true' && (github.event_name != 'push' || github.repository == 'DIRACGrid/DIRAC')
     timeout-minutes: 45
     defaults:
       run:
@@ -112,3 +146,20 @@ jobs:
         docker logs diracx 2>&1 | tee /tmp/service-logs/diracx.log
         cd /tmp/DIRACRepo
         ./integration_tests.py logs --no-follow --lines 1000 2>&1 | tee /tmp/service-logs/dirac.log
+
+  # The check the branch ruleset requires from this workflow: it always reports,
+  # and is green when the integration tests passed or were skipped (docs-only
+  # changes). It needs `changes` too: a failure there must not silently skip
+  # the tests.
+  integration-ok:
+    name: integration-ok
+    if: always()
+    needs: [changes, Integration]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "${RESULTS}"
+          [[ ! "${RESULTS}" =~ failure|cancelled ]]
