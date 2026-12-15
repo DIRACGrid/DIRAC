@@ -8,9 +8,9 @@ from DIRAC.WorkloadManagementSystem.Client import HS23Table
 from DIRAC.WorkloadManagementSystem.Client.HS23Table import (
     Entry,
     _getCPUInfo,
-    _loadTable,
+    loadTable,
     getHS23Score,
-    lookupScore,
+    _lookupScore,
     normalizeCpuModel,
 )
 
@@ -39,7 +39,7 @@ core id	: 0
 @pytest.fixture
 def table():
     """The bundled table snapshot"""
-    result = _loadTable()
+    result = loadTable()
     assert result["OK"], result["Message"]
     return result["Value"]
 
@@ -87,33 +87,33 @@ def test_bundledTable(table):
     assert nEntries > 200
 
 
-def test_lookupScore(table):
-    result = lookupScore(table["models"], "AMD EPYC 7302 16-Core Processor", True)
+def test__lookupScore(table):
+    result = _lookupScore(table["models"], "AMD EPYC 7302 16-Core Processor", True)
     assert 1.0 < result["Score"] < 200.0
     assert result["Model"] == "EPYC7302"
     assert result["SMT"] is True
     assert result["Source"] == "HS23"
 
 
-def test_lookupScore_hs06(table):
+def test__lookupScore_hs06(table):
     # a model only measured with HS06: the HS06 score counts one to one as HS23
-    result = lookupScore(table["models"], "AMD Opteron 6272", False)
+    result = _lookupScore(table["models"], "AMD Opteron 6272", False)
     assert 1.0 < result["Score"] < 200.0
     assert result["Source"] == "HS06"
     assert result["SMT"] is False
     # an HS06 entry with unknown SMT state is a last resort
-    result = lookupScore(table["models"], "AMD Opteron 6272", True)
+    result = _lookupScore(table["models"], "AMD Opteron 6272", True)
     assert 1.0 < result["Score"] < 200.0
     assert result["Source"] == "HS06"
 
 
-def test_lookupScore_hs23PreferredToHS06(table):
+def test__lookupScore_hs23PreferredToHS06(table):
     # a model of both tables: the HS23 result is preferred at equal SMT state
-    result = lookupScore(table["models"], "Intel(R) Xeon(R) CPU E5-2630 v4 @ 2.20GHz", True)
+    result = _lookupScore(table["models"], "Intel(R) Xeon(R) CPU E5-2630 v4 @ 2.20GHz", True)
     assert result["Source"] == "HS23"
 
 
-def test_lookupScore_hs23PreferredToJobprobes(table):
+def test__lookupScore_hs23PreferredToJobprobes(table):
     # a model of both HS23 files: the dedicated benchmark is preferred to the job probes
     models = {
         "EPYC7302": [
@@ -122,13 +122,13 @@ def test_lookupScore_hs23PreferredToJobprobes(table):
             Entry("AMD EPYC 7302", 0, "HS23", 23.9, 1, 1, "", ""),
         ]
     }
-    result = lookupScore(models, "AMD EPYC 7302 16-Core Processor", True)
+    result = _lookupScore(models, "AMD EPYC 7302 16-Core Processor", True)
     assert result["Source"] == "HS23"
     assert result["Score"] == 15.3
-    assert lookupScore(table["models"], "AMD EPYC 7302 16-Core Processor", True)["Source"] == "HS23"
+    assert _lookupScore(table["models"], "AMD EPYC 7302 16-Core Processor", True)["Source"] == "HS23"
 
 
-def test_lookupScore_jobprobes(table):
+def test__lookupScore_jobprobes(table):
     # the job probes are the fallback for the models (at the node's SMT state) missing from the
     # dedicated benchmarks, preferred to the legacy HS06 results
     models = {
@@ -137,37 +137,37 @@ def test_lookupScore_jobprobes(table):
             Entry("E5-2620 v4", 1, "HS23-jobprobes", 10.4, 1, 1, "", ""),
         ]
     }
-    result = lookupScore(models, "Intel(R) Xeon(R) CPU E5-2620 v4 @ 2.10GHz", True)
+    result = _lookupScore(models, "Intel(R) Xeon(R) CPU E5-2620 v4 @ 2.10GHz", True)
     assert result["Source"] == "HS23-jobprobes"
     assert result["Score"] == 10.4
     # a dedicated benchmark with SMT disabled is not used for a node with SMT enabled
-    result = lookupScore(table["models"], "Intel(R) Xeon(R) CPU E5520 @ 2.27GHz", True)
+    result = _lookupScore(table["models"], "Intel(R) Xeon(R) CPU E5520 @ 2.27GHz", True)
     assert result["Source"] == "HS23-jobprobes"
 
 
-def test_lookupScore_normalization(table):
+def test__lookupScore_normalization(table):
     # model strings from /proc/cpuinfo, matched against the table's inconsistent formats
-    result = lookupScore(table["models"], "INTEL(R) XEON(R) GOLD 6530", False)
+    result = _lookupScore(table["models"], "INTEL(R) XEON(R) GOLD 6530", False)
     assert 1.0 < result["Score"] < 200.0
-    result = lookupScore(table["models"], "Intel(R) Xeon(R) CPU E5520 @ 2.27GHz", False)
+    result = _lookupScore(table["models"], "Intel(R) Xeon(R) CPU E5520 @ 2.27GHz", False)
     assert 1.0 < result["Score"] < 200.0
     # the name variants of a model are one entry
-    result = lookupScore(table["models"], "Intel(R)Xeon(R)CPUE5-2630v4@2.20GHz", True)
+    result = _lookupScore(table["models"], "Intel(R)Xeon(R)CPUE5-2630v4@2.20GHz", True)
     assert 1.0 < result["Score"] < 200.0
 
 
-def test_lookupScore_alias(table, mocker):
+def test__lookupScore_alias(table, mocker):
     # an alias maps a model name absent from the table onto one that is present
     mocker.patch.object(HS23Table, "ALIASES", {"EPYC7302T": "EPYC7302"})
-    result = lookupScore(table["models"], "AMD EPYC 7302T", True)
+    result = _lookupScore(table["models"], "AMD EPYC 7302T", True)
     assert result["Model"] == "EPYC7302"
 
 
-def test_lookupScore_noMatch(table):
+def test__lookupScore_noMatch(table):
     with pytest.raises(LookupError):
-        lookupScore(table["models"], "Intel(R) Xeon(R) Platinum 9999", False)
+        _lookupScore(table["models"], "Intel(R) Xeon(R) Platinum 9999", False)
     with pytest.raises(LookupError):
-        lookupScore(table["models"], "Nonexistent CPU", True)
+        _lookupScore(table["models"], "Nonexistent CPU", True)
 
 
 def test_getCPUInfo(mocker):
@@ -236,5 +236,5 @@ def test_getHS23Score_unknownSMT(table):
 
 def test_loadTable_missing(mocker):
     mocker.patch.object(HS23Table, "DATA_FILE", pathlib.Path("/nonexistent/HS23scores.csv"))
-    result = _loadTable()
+    result = loadTable()
     assert not result["OK"]

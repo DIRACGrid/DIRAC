@@ -18,7 +18,7 @@ HEPScore23 itself is a container-based suite far too heavy for a pilot, while
 DB12 (the historical alternative) is a rough proxy with known inaccuracies on
 modern hardware.
 
-The value returned by :func:`lookupScore` is the ``score_per_core`` of the
+The value returned by :func:`_lookupScore` is the ``score_per_core`` of the
 entry matching the node, i.e. the ``# Meas``-weighted mean of ``Score/Ncores``
 over all the table rows for that key, computed when the snapshot was generated.
 When several entries match, the sources are preferred in the order of
@@ -210,7 +210,7 @@ def loadTable() -> dict:
     return S_OK({"sources": sources, "data_as_of": dataAsOf, "models": models})
 
 
-def lookupScore(models: dict[str, Sequence[Entry]], model: str, smt: bool | None) -> dict:
+def _lookupScore(models: dict[str, Sequence[Entry]], model: str, smt: bool | None) -> dict:
     """Find the per-core HS23 score for a CPU model and SMT state.
 
     The table is keyed by normalized model name; as a safety net against any
@@ -277,7 +277,7 @@ def getHS23Score(nodeInfo: dict | None = None) -> dict:
         return result
 
     try:
-        score = lookupScore(result["Value"]["models"], nodeInfo["Model"], nodeInfo["SMT"])
+        score = _lookupScore(result["Value"]["models"], nodeInfo["Model"], nodeInfo["SMT"])
     except LookupError as err:
         return S_ERROR(str(err))
 
