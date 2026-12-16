@@ -73,15 +73,6 @@ class ExecutorMindHandler(RequestHandler):
         )
         cls.__eDispatch.setCallbacks(cls.__callbacks)
         cls.__allowedClients = []
-        if cls.log.shown("VERBOSE"):
-            gThreadScheduler.setMinValidPeriod(1)
-            gThreadScheduler.addPeriodicTask(
-                10,
-                lambda: cls.log.verbose(
-                    "== Internal state ==",
-                    f"\n{pprint.pformat(cls.__eDispatch._internals())}\n===========",
-                ),
-            )
         return S_OK()
 
     @classmethod
