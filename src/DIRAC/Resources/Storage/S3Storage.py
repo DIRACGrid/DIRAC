@@ -229,9 +229,11 @@ class S3Storage(StorageBase):
             try:
                 self.s3_client.head_object(Bucket=self.bucketName, Key=key)
                 successful[key] = True
-            except (NoSuchBucketError, NoSuchKeyError):
+            except NoSuchKeyError:
                 successful[key] = False
-            except PresignError as exp:
+            except SignurlarityError as exp:
+                failed[key] = repr(exp)
+            except Exception as exp:
                 failed[key] = repr(exp)
 
         resDict = {"Failed": failed, "Successful": successful}
