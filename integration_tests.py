@@ -460,6 +460,7 @@ def install_server():
         base_cmd + ["bash", "/home/dirac/LocalRepo/TestCode/DIRAC/tests/CI/install_server.sh"],
         check=True,
     )
+    _check_containers_failed()
 
 
 @app.command()
@@ -472,6 +473,7 @@ def install_client():
         base_cmd + ["bash", "/home/dirac/LocalRepo/TestCode/DIRAC/tests/CI/install_client.sh"],
         check=True,
     )
+    _check_containers_failed()
 
 
 @app.command()
@@ -484,6 +486,7 @@ def install_pilot():
         base_cmd + ["bash", "/home/dirac/LocalRepo/TestCode/DIRAC/tests/CI/run_pilot.sh"],
         check=True,
     )
+    _check_containers_failed()
 
 
 @app.command()
@@ -495,6 +498,7 @@ def test_server():
     ret = subprocess.run(base_cmd + ["bash", "TestCode/DIRAC/tests/CI/run_tests.sh"], check=False)
     color = c.GREEN if ret.returncode == 0 else c.RED
     typer.secho(f"Server tests finished with {ret.returncode}", err=True, fg=color)
+    _check_containers_failed()
     raise TestExit(ret.returncode)
 
 
@@ -507,6 +511,7 @@ def test_client():
     ret = subprocess.run(base_cmd + ["bash", "TestCode/DIRAC/tests/CI/run_tests.sh"], check=False)
     color = c.GREEN if ret.returncode == 0 else c.RED
     typer.secho(f"Client tests finished with {ret.returncode}", err=True, fg=color)
+    _check_containers_failed()
     raise TestExit(ret.returncode)
 
 
@@ -519,6 +524,7 @@ def test_pilot():
     ret = subprocess.run(base_cmd + ["bash", "LocalRepo/TestCode/DIRAC/tests/CI/run_tests.sh"], check=False)
     color = c.GREEN if ret.returncode == 0 else c.RED
     typer.secho(f"pilot tests finished with {ret.returncode}", err=True, fg=color)
+    _check_containers_failed()
     raise TestExit(ret.returncode)
 
 
@@ -734,6 +740,42 @@ def _check_containers_running(*, is_up=True):
                 fg=c.RED,
             )
             raise typer.Exit(code=1)
+
+
+def _check_containers_failed() -> None:
+    """Fail if a container exited with an error."""
+    with _gen_docker_compose(DEFAULT_MODULES) as docker_compose_fn:
+        out = subprocess.run(
+            [*DOCKER_COMPOSE_CMD, "-f", docker_compose_fn, "ps", "-a", "--format", "{{.Name}}|{{.Status}}"],
+            stdout=subprocess.PIPE,
+            env=_make_env({}),
+            check=False,
+            text=True,
+        ).stdout.splitlines()
+    containers = [line.split("|", 1) for line in out]
+    failed = {
+        name: status
+        for name, status in containers
+        if "unhealthy" in status.lower()
+        or status.startswith(("Exited", "Dead"))
+        and not status.startswith("Exited (0)")
+    }
+
+    if failed:
+        for name, status in failed.items():
+            typer.secho(f"===== {name}: {status} =====", err=True, fg=c.RED)
+            subprocess.run(["docker", "logs", "--tail", "100", name], check=False)
+            subprocess.run(
+                [
+                    "docker",
+                    "inspect",
+                    "-f",
+                    '{{with .State.Health}}{{$last := ""}}{{range .Log}}{{$last = .Output}}{{end}}{{$last}}{{end}}',
+                    name,
+                ],
+                check=False,
+            )
+        raise typer.Exit(code=1)
 
 
 def _find_dirac_release():
