@@ -1,12 +1,9 @@
 """Unit tests for pure JDL parsing utilities"""
 
-import importlib
 import unittest
-from unittest.mock import patch
 
 import pytest
 from diraccfg import CFG
-from DIRACCommon.Core.Utilities import JDL
 from DIRACCommon.Core.Utilities.JDL import loadJDLAsCFG, dumpCFGAsJDL
 
 
@@ -113,39 +110,6 @@ class TestJDLParsing(unittest.TestCase):
         # Note: List format might be different but content should be preserved
 
 
-class TestJDLParsingRegex(TestJDLParsing):
-    """Same tests, with the regex based parser"""
-
-    def setUp(self):
-        patcher = patch.object(JDL, "_USE_REGEX_PARSING", True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-
-@pytest.fixture(params=[False, True], ids=["legacy", "regex"])
-def jdlParser(request, monkeypatch):
-    """Run the test with both the legacy and the regex based parsers"""
-    monkeypatch.setattr(JDL, "_USE_REGEX_PARSING", request.param)
-    return request.param
-
-
-@pytest.mark.parametrize(
-    "value, expected",
-    [(None, False), ("false", False), ("no", False), ("true", True), ("Yes", True)],
-)
-def test_DIRAC_JDL_REGEX_PARSING(monkeypatch, value, expected):
-    """The environment variable is read when the module is imported"""
-    if value is None:
-        monkeypatch.delenv("DIRAC_JDL_REGEX_PARSING", raising=False)
-    else:
-        monkeypatch.setenv("DIRAC_JDL_REGEX_PARSING", value)
-    try:
-        assert importlib.reload(JDL)._USE_REGEX_PARSING is expected
-    finally:
-        monkeypatch.undo()
-        importlib.reload(JDL)
-
-
 @pytest.mark.parametrize(
     "jdl, expected",
     [
@@ -172,8 +136,8 @@ def test_DIRAC_JDL_REGEX_PARSING(monkeypatch, value, expected):
         ("[a]", "No value for key a"),
     ],
 )
-def test_loadJDLAsCFG_edge_cases(jdlParser, jdl, expected):
-    """Pin the exact behaviour of the parsers on corner cases: both must give the same result"""
+def test_loadJDLAsCFG_edge_cases(jdl, expected):
+    """Pin the exact behaviour of the parser on corner cases"""
     result = loadJDLAsCFG(jdl)
     if isinstance(expected, str):
         assert not result["OK"]
@@ -184,9 +148,8 @@ def test_loadJDLAsCFG_edge_cases(jdlParser, jdl, expected):
         assert (cfg.serialize(), pos) == expected
 
 
-def test_loadJDLAsCFG_large_input_data(monkeypatch):
-    """A JDL with many LFNs must be parsed correctly (and quickly: the legacy parser is quadratic)"""
-    monkeypatch.setattr(JDL, "_USE_REGEX_PARSING", True)
+def test_loadJDLAsCFG_large_input_data():
+    """A JDL with many LFNs must be parsed correctly (and quickly: this used to be quadratic)"""
     lfns = [f"/lhcb/MC/2024/SIM/00123456/0000/00123456_{i:08d}_1.sim" for i in range(20000)]
     jdl = '[\n  Executable = "dirac-jobexec";\n  InputData =\n  {\n'
     jdl += ",\n".join(f'    "LFN:{lfn}"' for lfn in lfns)
