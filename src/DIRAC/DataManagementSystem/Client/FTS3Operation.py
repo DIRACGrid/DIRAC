@@ -270,12 +270,13 @@ class FTS3Operation(JSerializable):
     def callback(self):
         """Trigger the callback once all the FTS interactions are done
         and update the status of the Operation to 'Finished' if successful
+        (unless the callback already moved it to a final state, e.g. 'Canceled')
         """
         self.reqClient = ReqClient()
 
         res = self._callback()
 
-        if res["OK"]:
+        if res["OK"] and self.status not in FTS3Operation.FINAL_STATES:
             self.status = "Finished"
 
         return res
@@ -544,6 +545,13 @@ class FTS3TransferOperation(FTS3Operation):
         # in principle, it should be scheduled
         res = self.reqClient.getRequestStatus(self.rmsReqID)
         if not res["OK"]:
+            if cmpError(res, errno.ENOENT):
+                log.info(
+                    "The RMS Request does not exist anymore, canceling the FTS3Operation",
+                    f"rmsReqID: {self.rmsReqID}, FTS3OperationID: {getattr(self, 'operationID', None)}",
+                )
+                self.status = "Canceled"
+                return S_OK()
             log.error("Could not get request status", res)
             return res
         status = res["Value"]
