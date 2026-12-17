@@ -41,7 +41,6 @@ py314 = { features = ["py314"] }
 [dependencies]
 pip = "*"
 apache-libcloud = "*"
-boto3 = "*"
 cachetools = "*"
 certifi = "*"
 cmreshandler = ">1.0.0b4"
