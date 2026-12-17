@@ -313,6 +313,30 @@ class JobAgent(AgentModule):
             return self._finish(result["Message"])
         self.log.debug(f"After {self.ceName}CE submitJob()")
 
+        # The start-time parameters (GridCE, CEQueue, BatchSystem, ...) were buffered
+        # with sendFlag=False because, for asynchronous submission (PoolCE), the job
+        # result is not available at submission time: _checkSubmittedJobs() would not
+        # commit them until the job finishes (see #9027). Flush them now, once the job
+        # has been committed to the CE, so they are reported promptly. Status updates
+        # are left alone: they must only be sent once the job result is known.
+        jobReport = self.jobs[jobID]["JobReport"]
+        res = jobReport.sendStoredJobParameters()
+        if not res["OK"]:
+            resFD = jobReport.generateForwardDISET()
+            if not resFD["OK"]:
+                self.log.error("Error generating ForwardDISET operation", resFD["Message"])
+            elif resFD["Value"]:
+                # Here we create the Request.
+                op = resFD["Value"]
+                request = Request()
+                requestName = f"jobAgent_{jobID}"
+                request.RequestName = requestName.replace('"', "")
+                request.JobID = jobID
+                request.SourceComponent = f"JobAgent_{jobID}"
+                request.addOperation(op)
+                # This might fail, but only a message would be printed.
+                self._sendFailoverRequest(request)
+
         # Checking errors that could have occurred during the job submission and/or execution
         result = self._checkSubmittedJobs()
         if not result["OK"]:
