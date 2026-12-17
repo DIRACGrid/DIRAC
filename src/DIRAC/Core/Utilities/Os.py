@@ -4,7 +4,9 @@
 """
 import json
 import os
+import platform
 import threading
+from pathlib import Path
 
 import DIRAC
 from DIRAC.Core.Utilities import List
@@ -157,3 +159,70 @@ def safe_listdir(directory, timeout=60):
     if t.is_alive():
         return None  # timeout
     return contents
+
+
+def _expandCPUList(text):
+    """Number of CPUs in a kernel CPU list such as ``0-3,8``"""
+    count = 0
+    for part in text.strip().split(","):
+        first, _, last = part.partition("-")
+        if first.strip().isdigit():
+            count += int(last or first) - int(first) + 1
+    return count
+
+
+def getCPUModel(cpuinfo="/proc/cpuinfo", sysCPU="/sys/devices/system/cpu"):
+    """CPU model of this node, followed by the state of simultaneous multithreading (hyper-threading)
+    and the number of online logical CPUs.
+
+    Examples: ``AMD EPYC 7302 16-Core Processor / SMT on / 64 CPUs``, ``Neoverse-N1 / SMT off / 128 CPUs``.
+    The model is the one ``lscpu`` prints. With the two other parts it identifies the node in benchmark
+    tables: an aarch64 model only names the core design, so the number of CPUs is what tells two chips apart.
+    These parts describe the whole node, also from inside a container or a batch slot. They are left out
+    when the kernel does not expose them.
+
+    :return: str, "Unknown" if the model cannot be found
+    """
+    # All the CPUs are assumed to be the same: only the first one is considered
+    try:
+        text = Path(cpuinfo).read_text()
+    except OSError:
+        text = ""
+    fields = {}
+    for line in text.split("\n\n")[0].splitlines():
+        key, sep, value = line.partition(":")
+        if sep:
+            fields[key.strip()] = value.strip()
+
+    model = fields.get("model name")
+    if not model:
+        # aarch64 kernels print no "model name": lscpu decodes the implementer and part codes
+        # LC_ALL=C: lscpu translates its labels, "Model name" would not be found in another language
+        result = systemCall(10, ["lscpu"], env=dict(os.environ, LC_ALL="C"))
+        if result["OK"] and result["Value"][0] == 0:
+            for line in result["Value"][1].splitlines():
+                key, _, value = line.partition(":")
+                if key.strip() == "Model name" and value.strip() not in ("", "-"):
+                    model = value.strip()
+                    break
+    if not model and "CPU implementer" in fields and "CPU part" in fields:
+        model = f"{platform.machine()} implementer {fields['CPU implementer']} part {fields['CPU part']}"
+    if not model:
+        return "Unknown"
+
+    # SMT is on if any core runs more than one hardware thread
+    try:
+        files = Path(sysCPU).glob("cpu[0-9]*/topology/thread_siblings_list")
+        siblings = [_expandCPUList(path.read_text()) for path in files]
+    except OSError:
+        siblings = []
+    if siblings:
+        model += f" / SMT {'on' if max(siblings) > 1 else 'off'}"
+
+    try:
+        nCPUs = _expandCPUList((Path(sysCPU) / "online").read_text())
+    except OSError:
+        nCPUs = 0
+    if nCPUs:
+        model += f" / {nCPUs} CPUs"
+    return model
