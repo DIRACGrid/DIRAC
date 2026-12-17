@@ -615,13 +615,16 @@ class S3Storage(StorageBase):
         keys = urls
 
         try:
-            self.s3_client.delete_objects(
-                Bucket=self.bucketName, Delete={"Objects": [{"Key": key} for key in keys], "Quiet": True}
+            response = self.s3_client.delete_objects(
+                Bucket=self.bucketName, Delete={"Objects": [{"Key": key} for key in keys], "Quiet": False}
             )
-            successful = {key: True for key in keys}
-        except PresignError as exp:
+            failed = {error["Key"]: f'{error["Code"]}: {error["Message"]}' for error in response.get("Errors", [])}
+            # Assuming not failed deletions are successfull so that we don't miss keys
+            successful = {key: True for key in keys if key not in failed}
+        except SignurlarityError as exp:
             failed = {key: repr(exp) for key in keys}
-
+        except Exception as exp:
+            failed = {key: repr(exp) for key in keys}
         return S_OK({"Failed": failed, "Successful": successful})
 
     def _presigned_removeFile(self, urls):
