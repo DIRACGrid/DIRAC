@@ -1,0 +1,109 @@
+name: HS23 table update
+
+# Refreshes the bundled HS23 scores table
+# (dirac-common/src/DIRACCommon/WorkloadManagementSystem/Client/data/HS23scores.csv) from the
+# HEPiX CSV, using the generator maintained in DIRACGrid/management, and opens
+# or updates a PR whenever the derived table changed (new CPU models or score
+# changes). The PR is never merged automatically.
+#
+# The refresh PR runs the repository's CI on its own: a scheduled run has no
+# pull_request event, so the bot opens the PR from a bot branch in the
+# DIRACGrid/DIRAC fork (the fork allows `pull_request` triggers).
+#
+# The generator runs from DIRACGrid/management's Pixi project (hs23-table/),
+# which is checked out in its own environment and kept fresh by its pixi.lock
+# (renovate + the `exclude-newer` dependency cooldown), so this job never
+# installs dependencies ad hoc.
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    if: github.repository == 'DIRACGrid/DIRAC'
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: integration
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DIRACGrid/management
+          ref: master
+          path: management
+          persist-credentials: false
+
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          cache: false
+          manifest-path: management/hs23-table/pixi.toml
+          environments: generate
+          locked: true
+
+      - name: Generate the table snapshot
+        working-directory: management/hs23-table
+        # The output path is relative to the current directory (management/hs23-table)
+        run: |
+          pixi run -e generate hs23 \
+            --output ../../../dirac-common/src/DIRACCommon/WorkloadManagementSystem/Client/data/HS23scores.csv
+
+      - name: Open or update the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dataFile=dirac-common/src/DIRACCommon/WorkloadManagementSystem/Client/data/HS23scores.csv
+          if git diff --quiet ${dataFile}; then
+            echo "HS23 table unchanged"
+            exit 0
+          fi
+
+          body=$(python - <<'EOF'
+          import csv
+
+          dataFile = "dirac-common/src/DIRACCommon/WorkloadManagementSystem/Client/data/HS23scores.csv"
+          lines = open(dataFile).read().splitlines()
+          dataAsOf = lines[0].removeprefix("# HEPiX benchmark results of ")
+          rows = list(csv.DictReader(line for line in lines[1:] if line and not line.startswith("#")))
+          models = {row["cpu"] for row in rows}
+          perSource = {}
+          for row in rows:
+              perSource[row["source"]] = perSource.get(row["source"], 0) + int(row["rows"])
+          print("## Bundled HS23 scores table refresh")
+          print()
+          print(f"- Data as of: {dataAsOf}")
+          print(f"- Models: {len(models)} (entries: {len(rows)}, rows: {perSource})")
+          sources = [
+              line.split()[1].rsplit("/", 1)[-1] for line in lines if line.startswith("# ") and "sha256:" in line
+          ]
+          print(f"- Sources: {', '.join(sources)}")
+          print()
+          print("Review the diff for new CPU models and score changes. Never merged automatically.")
+          EOF
+          )
+
+          git config user.name "DIRACGrid CI"
+          git config user.email "dirac-grid@cern.ch"
+          branch=auto/hs23-table-update
+          git checkout -b $branch
+          git add ${dataFile}
+          git commit -m "chore: refresh the bundled HS23 scores table"
+          # persist-credentials is false: push with the token explicitly, as gh does for the API.
+          # The branch is the bot's own, rebuilt from integration on each run: with no
+          # remote-tracking ref --force-with-lease would reject the push while the previous
+          # refresh PR is still open
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
+
+          gh pr create \
+            --base integration --head $branch \
+            --title "Refresh the bundled HS23 scores table" \
+            --body "$body" ||
+            gh pr edit $branch --title "Refresh the bundled HS23 scores table" --body "$body"
