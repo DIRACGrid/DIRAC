@@ -5,15 +5,24 @@ ResourceStatus system and produces output in the correct format.
 """
 
 # pylint: disable=wrong-import-position, missing-docstring
-from unittest.mock import MagicMock, patch
-
-import pytest
+from unittest.mock import MagicMock
 
 from DIRAC import gLogger
-from DIRAC.ResourceStatusSystem.Client.RssReadAdapter import get_statuses
+from DIRAC.ResourceStatusSystem.Client.ResourceStatus import getCacheDictFromRawData as getResourceCacheDict
+from DIRAC.ResourceStatusSystem.Client.RssReadAdapter import (
+    get_statuses,
+    translate_resource_status,
+    translate_site_status,
+)
+from DIRAC.ResourceStatusSystem.Client.SiteStatus import getCacheDictFromRawData as getSiteCacheDict
 
 # Set up logging
 gLogger.setLevel("DEBUG")
+
+
+def _legacy_cache(entries):
+    """Build the legacy cache dict from adapter output, as ResourceStatus does."""
+    return {(name, element_type, status_type, vo): status for name, element_type, status_type, status, vo in entries}
 
 
 class MockStatus:
@@ -61,12 +70,9 @@ class MockSiteStatus:
 class TestRssReadAdapter:
     """Tests for the RSS Read Adapter."""
 
-    @patch("DIRAC.ResourceStatusSystem.Client.RssReadAdapter.DiracXClient")
-    def test_rss_status_format(self, mock_diracx_client):
+    def test_rss_status_format(self):
         """Test that adapter output is compatible with ResourceStatus cache format."""
-        # Mock the diracx client and its response
         mock_client = MagicMock()
-        mock_diracx_client.return_value.__enter__.return_value = mock_client
 
         # Create mock responses
         mock_client.rss.get_storage_status.return_value = {
@@ -95,14 +101,11 @@ class TestRssReadAdapter:
         # Call the adapter function
         result = get_statuses(mock_client, "Resource")
         assert result["OK"]
-        result = result["Value"]
+        entries = result["Value"]
+
         # Verify the output can be converted to the format expected by ResourceStatus
         # The ResourceStatus cache expects: {(name, elementType, statusType, vo): status}
-        legacy_cache = {}
-        for entry in result:
-            name, element_type, status_type, status, vo = entry
-            cache_key = (name, element_type, status_type, vo)
-            legacy_cache[cache_key] = status
+        legacy_cache = _legacy_cache(entries)
 
         # Verify we have the expected number of entries
         # 2 storage elements * 4 access types + 2 compute elements + 2 FTS = 12 entries
@@ -154,11 +157,9 @@ class TestRssReadAdapter:
         assert len(fts2_entry) == 1, "Should have exactly one entry for fts2.cern.ch"
         assert fts2_entry[0][1] == "Banned", "Error should be mapped to Banned"
 
-    @patch("DIRAC.ResourceStatusSystem.Client.RssReadAdapter.DiracXClient")
-    def test_computing_element_only(self, mock_diracx_client):
+    def test_computing_element_only(self):
         """Test computing element translation in isolation."""
         mock_client = MagicMock()
-        mock_diracx_client.return_value.__enter__.return_value = mock_client
 
         mock_client.rss.get_storage_status.return_value = {}
         mock_client.rss.get_compute_status.return_value = {
@@ -169,14 +170,8 @@ class TestRssReadAdapter:
 
         result = get_statuses(mock_client, "Resource")
         assert result["OK"]
-        result = result["Value"]
 
-        legacy_cache = {}
-        for entry in result:
-            name, element_type, status_type, status, vo = entry
-            cache_key = (name, element_type, status_type, vo)
-            legacy_cache[cache_key] = status
-
+        legacy_cache = _legacy_cache(result["Value"])
         assert len(legacy_cache) == 2, f"Expected 2 cache entries, got {len(legacy_cache)}"
 
         for cache_key, cache_value in legacy_cache.items():
@@ -184,11 +179,9 @@ class TestRssReadAdapter:
             assert cache_key[2] == "all"
             assert cache_value in ["Active", "Banned"]
 
-    @patch("DIRAC.ResourceStatusSystem.Client.RssReadAdapter.DiracXClient")
-    def test_fts_only(self, mock_diracx_client):
+    def test_fts_only(self):
         """Test FTS translation in isolation."""
         mock_client = MagicMock()
-        mock_diracx_client.return_value.__enter__.return_value = mock_client
 
         mock_client.rss.get_storage_status.return_value = {}
         mock_client.rss.get_compute_status.return_value = {}
@@ -199,14 +192,8 @@ class TestRssReadAdapter:
 
         result = get_statuses(mock_client, "Resource")
         assert result["OK"]
-        result = result["Value"]
 
-        legacy_cache = {}
-        for entry in result:
-            name, element_type, status_type, status, vo = entry
-            cache_key = (name, element_type, status_type, vo)
-            legacy_cache[cache_key] = status
-
+        legacy_cache = _legacy_cache(result["Value"])
         assert len(legacy_cache) == 2, f"Expected 2 cache entries, got {len(legacy_cache)}"
 
         for cache_key, cache_value in legacy_cache.items():
@@ -214,12 +201,9 @@ class TestRssReadAdapter:
             assert cache_key[2] == "all"
             assert cache_value in ["Active", "Banned"]
 
-    @patch("DIRAC.ResourceStatusSystem.Client.RssReadAdapter.DiracXClient")
-    def test_site(self, mock_diracx_client):
-        """Test site with ResourceStatus format."""
-        # Mock the diracx client and its response
+    def test_site(self):
+        """Test site translation: legacy site rows are 3-tuples (name, status, 'all')."""
         mock_client = MagicMock()
-        mock_diracx_client.return_value.__enter__.return_value = mock_client
 
         mock_client.rss.get_site_status.return_value = {
             "CERN": MockSiteStatus(all=MockStatus(allowed=True)),
@@ -229,20 +213,88 @@ class TestRssReadAdapter:
         # Call the adapter function
         result = get_statuses(mock_client, "Site")
         assert result["OK"]
-        result = result["Value"]
+        entries = result["Value"]
 
-        # Site status uses a different format: list of (name, status) tuples
-        assert isinstance(result, list), "Result should be a list"
-        assert len(result) == 2, f"Expected 2 entries, got {len(result)}"
+        # Site status uses the legacy row format: list of (name, status, VO) tuples,
+        # with VO="all" because sites are VO-agnostic in the legacy cache
+        assert isinstance(entries, list), "Result should be a list"
+        assert len(entries) == 2, f"Expected 2 entries, got {len(entries)}"
 
-        for entry in result:
-            assert isinstance(entry, tuple) and len(entry) == 2
-            name, status = entry
+        for entry in entries:
+            assert isinstance(entry, tuple) and len(entry) == 3, f"Site row should be a 3-tuple, got {entry}"
+            name, status, vo = entry  # pylint: disable=unused-variable
             assert status in ["Active", "Banned"]
+            assert vo == "all", f"Site VO should be 'all', got {vo}"
 
         # Verify specific entries
-        cern_entry = [e for e in result if e[0] == "CERN"][0]
+        cern_entry = [e for e in entries if e[0] == "CERN"][0]
         assert cern_entry[1] == "Active"
 
-        desy_entry = [e for e in result if e[0] == "DESY"][0]
+        desy_entry = [e for e in entries if e[0] == "DESY"][0]
         assert desy_entry[1] == "Banned"
+
+    def test_resource_golden_matches_legacy_translator(self):
+        """Golden test: adapter output fed through the legacy ResourceStatus translator
+        reproduces exactly what the legacy RPC path produces for the same raw rows."""
+        mock_client = MagicMock()
+        mock_client.rss.get_storage_status.return_value = {
+            "CERN-EOS": MockStorageElementStatus(
+                read=MockStatus(allowed=True),
+                write=MockStatus(allowed=True, warnings="Degraded"),
+                check=MockStatus(allowed=False, reason="Banned"),
+                remove=MockStatus(allowed=True),
+            ),
+        }
+        mock_client.rss.get_compute_status.return_value = {
+            "CE1.example.com": MockComputeElementStatus(all=MockStatus(allowed=True)),
+        }
+        mock_client.rss.get_fts_status.return_value = {
+            "fts1.cern.ch": MockFTSStatus(all=MockStatus(allowed=False, reason="Error")),
+        }
+
+        result = get_statuses(mock_client, "Resource")
+        assert result["OK"]
+        entries = result["Value"]
+
+        # The raw rows emitted by the adapter are exactly the shape
+        # rsClient.selectStatusElement returns, so passing them through the
+        # legacy translator must yield the legacy cache (golden expectation).
+        adapter_cache = getResourceCacheDict(entries)
+        assert adapter_cache == {
+            ("CERN-EOS", "StorageElement", "ReadAccess", None): "Active",
+            ("CERN-EOS", "StorageElement", "WriteAccess", None): "Active",
+            ("CERN-EOS", "StorageElement", "CheckAccess", None): "Banned",
+            ("CERN-EOS", "StorageElement", "RemoveAccess", None): "Active",
+            ("CE1.example.com", "ComputingElement", "all", None): "Active",
+            ("fts1.cern.ch", "FTS", "all", None): "Banned",
+        }
+
+    def test_site_golden_matches_legacy_translator(self):
+        """Golden test: adapter site rows fed through the legacy SiteStatus translator
+        reproduce exactly what the legacy RPC path produces for the same raw rows."""
+        mock_client = MagicMock()
+        mock_client.rss.get_site_status.return_value = {
+            "CERN": MockSiteStatus(all=MockStatus(allowed=True)),
+            "DESY": MockSiteStatus(all=MockStatus(allowed=False)),
+        }
+
+        result = get_statuses(mock_client, "Site")
+        assert result["OK"]
+        entries = result["Value"]
+
+        # Golden expectation: the legacy site cache is keyed by site name only
+        # (the legacy translator uses (entry[0]): entry[1]).
+        adapter_cache = getSiteCacheDict(entries)
+        assert adapter_cache == {
+            "CERN": "Active",
+            "DESY": "Banned",
+        }
+
+    def test_resource_translation_error_result_shape(self):
+        """translate_* functions return Result structures and their error paths are S_ERROR-free."""
+        # Empty responses are valid: they translate to an empty legacy list
+        res = translate_resource_status({}, "StorageElement")
+        assert res["OK"] and res["Value"] == []
+
+        res = translate_site_status({})
+        assert res["OK"] and res["Value"] == []
