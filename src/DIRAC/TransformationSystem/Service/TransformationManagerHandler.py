@@ -129,6 +129,7 @@ class TransformationManagerHandlerMixin:
             addFiles=addFiles,
             inputMetaQuery=inputMetaQuery,
             outputMetaQuery=outputMetaQuery,
+            shifterProxy=self.getCSOption("shifterProxy", ""),
         )
         if not res["OK"]:
             return res
