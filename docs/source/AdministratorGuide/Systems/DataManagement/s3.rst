@@ -21,6 +21,12 @@ Do not forget to add ``s3`` to the appropriate lists of protocols (:ref:`multiPr
     ``S3`` is not a third party capable protocol, so you should never add it there.
     If you try replicating a file from/to S3, DIRAC will make an intermediate local copy
 
+.. warning::
+    When direct access is used (``Aws_access_key_id`` / ``Aws_secret_access_key`` set on the SE),
+    uploads buffer the whole file in RAM, because signurlarity's ``put_object`` does not support
+    streaming yet. The presigned-URL path streams the file normally.
+
+
 Storage configuration
 ---------------------
 

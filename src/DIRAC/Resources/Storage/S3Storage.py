@@ -386,6 +386,11 @@ class S3Storage(StorageBase):
 
         ..warning:: no 3rd party copy possible
 
+        .. warning::
+            With direct access (Aws credentials configured), signurlarity's
+            ``put_object`` does not stream: the whole file is loaded into RAM
+            via ``.read()``. The presigned-URL path streams the file instead.
+
         :param urls: dictionary { urls : localFile }
         :param sourceSize: size of the file in byte. Mandatory for third party copy (WHY ???)
                              Also, this parameter makes it essentially a non bulk operation for
@@ -403,6 +408,11 @@ class S3Storage(StorageBase):
         """Upload a local file.
 
         ..warning:: no 3rd party copy possible
+
+        .. warning::
+            With direct access (Aws credentials configured), signurlarity's
+            ``put_object`` does not stream: the whole file is loaded into RAM
+            via ``.read()``. The presigned-URL path streams the file instead.
 
         :param urls: dictionary { urls : localFile }
         :param sourceSize: size of the file in byte. Mandatory for third party copy (WHY ???)
