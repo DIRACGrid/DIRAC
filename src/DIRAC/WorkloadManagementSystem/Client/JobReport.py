@@ -67,8 +67,8 @@ class JobReport:
         if applicationStatus:
             self.appStatusInfo.append((applicationStatus.replace("'", ""), timeStamp))
         if sendFlag and self.jobID:
-            # and send
-            return self.sendStoredStatusInfo()
+            # and send all accumulated status and job parameter information
+            return self.commit()
 
         return S_OK()
 
