@@ -4,10 +4,11 @@ from unittest import mock
 import pytest
 
 import DIRAC
-from DIRAC import S_OK
+from DIRAC import S_ERROR, S_OK
 from DIRAC.Core.Utilities.DErrno import cmpError
 from DIRAC.DataManagementSystem.Client.FTS3File import FTS3File
 from DIRAC.DataManagementSystem.Client.FTS3Job import FTS3Job
+from DIRAC.DataManagementSystem.Client.FTS3Operation import FTS3TransferOperation
 from DIRAC.Resources.Storage.StorageBase import StorageBase
 from DIRAC.tests.Utilities.utils import generateDIRACConfig
 
@@ -515,3 +516,70 @@ def test_getIdpClient_isCachedPerGroup():
         finally:
             FTS3Job._idp_cache.clear()
     assert getIdProviderClient.call_count == 2
+
+
+def test_transferOperation_callback_missingRmsRequest():
+    """Callback cancels the FTS3Operation when the associated RMS Request no longer exists (ENOENT)."""
+    op = FTS3TransferOperation(rmsReqID=11449805)
+    op.operationID = 42
+    op.status = "Processed"
+
+    mockReqClient = mock.MagicMock()
+    mockReqClient.getRequestStatus.return_value = S_ERROR(errno.ENOENT, "Request 11449805 does not exist")
+
+    with mock.patch("DIRAC.DataManagementSystem.Client.FTS3Operation.ReqClient", return_value=mockReqClient):
+        res = op.callback()
+
+    assert res["OK"]
+    assert op.status == "Canceled"
+    mockReqClient.getRequestStatus.assert_called_once_with(11449805)
+    mockReqClient.getRequest.assert_not_called()
+
+
+def test_transferOperation_callback_transientError():
+    """Callback keeps the FTS3Operation in Processed state on non-ENOENT errors so it is retried."""
+    op = FTS3TransferOperation(rmsReqID=11449805)
+    op.operationID = 42
+    op.status = "Processed"
+
+    mockReqClient = mock.MagicMock()
+    mockReqClient.getRequestStatus.return_value = S_ERROR(errno.ECONNREFUSED, "Connection refused")
+
+    with mock.patch("DIRAC.DataManagementSystem.Client.FTS3Operation.ReqClient", return_value=mockReqClient):
+        res = op.callback()
+
+    assert not res["OK"]
+    assert cmpError(res, errno.ECONNREFUSED)
+    assert op.status == "Processed"
+
+
+def test_transferOperation_callback_finalStateRmsRequest():
+    """Callback marks the FTS3Operation as Finished when the RMS Request is already in a final state."""
+    op = FTS3TransferOperation(rmsReqID=11449805)
+    op.operationID = 42
+    op.status = "Processed"
+
+    mockReqClient = mock.MagicMock()
+    mockReqClient.getRequestStatus.return_value = S_OK("Done")
+
+    with mock.patch("DIRAC.DataManagementSystem.Client.FTS3Operation.ReqClient", return_value=mockReqClient):
+        res = op.callback()
+
+    assert res["OK"]
+    assert op.status == "Finished"
+    mockReqClient.getRequest.assert_not_called()
+
+
+def test_transferOperation_callback_noRmsRequest():
+    """Callback marks the FTS3Operation as Finished when no RMS Request is attached (rmsReqID == -1)."""
+    op = FTS3TransferOperation(rmsReqID=-1)
+    op.status = "Processed"
+
+    mockReqClient = mock.MagicMock()
+
+    with mock.patch("DIRAC.DataManagementSystem.Client.FTS3Operation.ReqClient", return_value=mockReqClient):
+        res = op.callback()
+
+    assert res["OK"]
+    assert op.status == "Finished"
+    mockReqClient.getRequestStatus.assert_not_called()
