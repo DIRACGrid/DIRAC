@@ -85,10 +85,15 @@ class TransformationClient(Client):
         inputMetaQuery=None,
         outputMetaQuery=None,
         timeout=1800,
+        transformationFamily=0,
     ):
-        """add a new transformation"""
+        """add a new transformation
+
+        :param transformationFamily: stored with the new row, so it is set even if
+            the calls that follow the creation fail
+        """
         rpcClient = self._getRPC(timeout=timeout)
-        return rpcClient.addTransformation(
+        args = [
             transName,
             description,
             longDescription,
@@ -105,7 +110,12 @@ class TransformationClient(Client):
             addFiles,
             inputMetaQuery,
             outputMetaQuery,
-        )
+        ]
+        # Only send the family when one is given, so that clients which don't use
+        # it keep working with servers that predate this argument
+        if transformationFamily:
+            args.append(transformationFamily)
+        return rpcClient.addTransformation(*args)
 
     def getTransformations(
         self,

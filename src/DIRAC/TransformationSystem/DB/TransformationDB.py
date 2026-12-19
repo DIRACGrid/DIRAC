@@ -153,6 +153,7 @@ class TransformationDB(DB):
         connection=False,
         inputMetaQuery=None,
         outputMetaQuery=None,
+        transformationFamily=0,
     ):
         """Add new transformation definition including its input streams"""
         connection = self.__getConnection(connection)
@@ -184,6 +185,7 @@ class TransformationDB(DB):
             "Body": body,
             "MaxNumberOfTasks": maxTasks,
             "EventsPerTask": eventsPerTask,
+            "TransformationFamily": str(transformationFamily),
         }
 
         # A list of parameters that we do not want to substitute as parameters, but directly

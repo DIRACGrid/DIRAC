@@ -53,6 +53,30 @@ class TransformationClientChain(TestClientTransformationTestCase):
         )
         self.assertFalse(res["OK"])
 
+        # the family defaults to 0
+        res = self.transClient.getTransformationParameters(transID, "TransformationFamily")
+        self.assertTrue(res["OK"])
+        self.assertEqual(res["Value"], "0")
+
+        # the family is stored with the new transformation
+        res = self.transClient.addTransformation(
+            "transName_F",
+            "description_F",
+            "longDescription_F",
+            "MCSimulation",
+            "Standard",
+            "Manual",
+            "",
+            transformationFamily=1234,
+        )
+        self.assertTrue(res["OK"])
+        transID_F = res["Value"]
+        res = self.transClient.getTransformationParameters(transID_F, "TransformationFamily")
+        self.assertTrue(res["OK"])
+        self.assertEqual(res["Value"], "1234")
+        res = self.transClient.deleteTransformation(transID_F)
+        self.assertTrue(res["OK"])
+
         # clean
         res = self.transClient.cleanTransformation(transID)
         self.assertTrue(res["OK"])
