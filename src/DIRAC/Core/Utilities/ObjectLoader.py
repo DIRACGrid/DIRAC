@@ -59,7 +59,8 @@ class ObjectLoader(metaclass=DIRACSingleton):
 
     def __generateRootModules(self, baseModules: list[str]) -> list[str]:
         """Iterate over all the possible root modules"""
-        rootModules = baseModules
+        # Copy: the list is modified in place, and baseModules is reused by reloadRootModules
+        rootModules = list(baseModules)
         for rootModule in reversed(extensionsByPriority()):
             if rootModule not in rootModules:
                 rootModules.append(rootModule)
