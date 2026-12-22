@@ -15,13 +15,12 @@ import os
 import re
 import socket
 import time
-from pathlib import Path
 
 import psutil
 
 from DIRAC import S_ERROR, S_OK, gLogger
 from DIRAC.ConfigurationSystem.Client.Config import gConfig
-from DIRAC.Core.Utilities.Os import getDiskSpace
+from DIRAC.Core.Utilities.Os import getCPUModel, getDiskSpace
 from DIRAC.Core.Utilities.Profiler import Profiler
 from DIRAC.Core.Utilities.TimeUtilities import DiracTime
 from DIRAC.WorkloadManagementSystem.Client import JobMinorStatus
@@ -954,12 +953,7 @@ class Watchdog:
         result["Memory(MB)"] = int(psutil.virtual_memory()[1] / 1024 / 1024)
         result["LocalAccount"] = getpass.getuser()
 
-        path = Path("/proc/cpuinfo")
-        if path.is_file():
-            # Assume all of the CPUs are the same and only consider the first one
-            raw_info = path.read_text().split("\n\n")[0]
-            info = dict(map(str.strip, x.split(":", 1)) for x in raw_info.split("\n"))
-            result["ModelName"] = info.get("model name", "Unknown")
+        result["ModelName"] = getCPUModel()
 
         return result
 
