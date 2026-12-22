@@ -9,32 +9,76 @@ import json
 import time
 from datetime import datetime, timedelta
 from urllib import parse as urlparse
-from DIRAC.Core.Utilities.TimeUtilities import DiracTime
 
 import certifi
-from opensearchpy import OpenSearch
-from opensearchpy.exceptions import (
-    ConflictError,
-    NotFoundError,
-    RequestError,
-    TransportError,
-)
-from opensearchpy.exceptions import (
-    ConnectionError as ElasticConnectionError,
-)
-from opensearchpy.helpers import BulkIndexError, bulk
-
-try:
-    from opensearchpy import A, Q, Search
-except ImportError:
-    from opensearch_dsl import A, Q, Search
-
 
 from DIRAC import S_ERROR, S_OK, gLogger
 from DIRAC.Core.Utilities import DErrno, TimeUtilities
+from DIRAC.Core.Utilities.TimeUtilities import DiracTime
 from DIRAC.FrameworkSystem.Client.BundleDeliveryClient import BundleDeliveryClient
 
 sLog = gLogger.getSubLogger(__name__)
+
+# The opensearchpy module is imported lazily so that importing this module
+# (directly or transitively, e.g. via DIRAC.Core.Base.ElasticDB from the
+# JobAgent) does not require the opensearch client to be installed. It is
+# only needed when an actual connection to an Elasticsearch/OpenSearch
+# instance is attempted, which happens in server-side components only.
+OpenSearch = None
+ConflictError = None
+NotFoundError = None
+RequestError = None
+TransportError = None
+ElasticConnectionError = None
+BulkIndexError = None
+bulk = None
+A = None
+Q = None
+Search = None
+
+
+def _importOpenSearchpy():
+    """Import and cache the opensearchpy module on first real use.
+
+    Only the module-level names that are still unset are bound, so that
+    monkeypatched values (e.g. in tests) are never overwritten.
+    """
+    global OpenSearch, ConflictError, NotFoundError, RequestError, TransportError
+    global ElasticConnectionError, BulkIndexError, bulk, A, Q, Search
+
+    import opensearchpy as _opensearchpy  # pylint: disable=import-error
+    from opensearchpy.helpers import BulkIndexError as _BulkIndexError
+    from opensearchpy.helpers import bulk as _bulk
+
+    try:
+        dslA, dslQ, dslSearch = _opensearchpy.A, _opensearchpy.Q, _opensearchpy.Search
+    except AttributeError:
+        from opensearch_dsl import A as dslA  # pylint: disable=import-error
+        from opensearch_dsl import Q as dslQ  # pylint: disable=import-error
+        from opensearch_dsl import Search as dslSearch  # pylint: disable=import-error
+
+    if OpenSearch is None:
+        OpenSearch = _opensearchpy.OpenSearch
+    if ConflictError is None:
+        ConflictError = _opensearchpy.ConflictError
+    if NotFoundError is None:
+        NotFoundError = _opensearchpy.NotFoundError
+    if RequestError is None:
+        RequestError = _opensearchpy.RequestError
+    if TransportError is None:
+        TransportError = _opensearchpy.TransportError
+    if ElasticConnectionError is None:
+        ElasticConnectionError = _opensearchpy.ConnectionError
+    if BulkIndexError is None:
+        BulkIndexError = _BulkIndexError
+    if bulk is None:
+        bulk = _bulk
+    if A is None:
+        A = dslA
+    if Q is None:
+        Q = dslQ
+    if Search is None:
+        Search = dslSearch
 
 
 def ifConnected(method):
@@ -127,6 +171,7 @@ class ElasticSearchDB:
         :param str client_key: Client key.
         :param str client_cert: Client certificate.
         """
+        _importOpenSearchpy()
 
         self._connected = False
         self.globalIndexPrefix = globalIndexPrefix
@@ -394,6 +439,7 @@ class ElasticSearchDB:
         """
         Return a search object for an unprefixed index name.
         """
+        _importOpenSearchpy()
         indexname = self._withGlobalPrefix(indexname)
         return Search(using=self.client, index=indexname)
 
@@ -402,12 +448,14 @@ class ElasticSearchDB:
         It is a wrapper to ElasticDSL Query module used to create a query object.
         :param str name_or_query is the type of the query
         """
+        _importOpenSearchpy()
         return Q(name_or_query, **params)
 
     def _A(self, name_or_agg, aggsfilter=None, **params):
         """
         It is a wrapper to ElasticDSL aggregation module, used to create an aggregation
         """
+        _importOpenSearchpy()
         return A(name_or_agg, aggsfilter, **params)
 
     @ifConnected
@@ -566,6 +614,7 @@ class ElasticSearchDB:
         else:
             indexName = indexPrefix
         sLog.debug(f"Bulk indexing into unprefixed index {indexName} with {len(data)} records")
+        _importOpenSearchpy()
 
         # Keep existence/creation checks on unprefixed names; methods apply the global prefix internally.
         res = self.existingIndex(indexName)
