@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 
 import pytest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from DIRAC.Core.Security.X509Chain import X509Chain  # pylint: disable=import-error
 
 from DIRAC import S_ERROR, S_OK, gConfig, gLogger
@@ -850,3 +850,76 @@ def test_failureBeforeSubmission(mocker):
     assert result["Value"] == ([], [])
 
     assert jobAgent.jobs == {}
+
+
+def test_asyncSubmissionFlushesStartParametersBeforeJobFinishes(mocker):
+    """Buffered start-time parameters must be sent when the job is committed to the CE.
+
+    For asynchronous submission (PoolCE), the job result is not available at submission
+    time, so _checkSubmittedJobs() skips the job and the parameters buffered with
+    sendFlag=False would otherwise only be committed when the job finally finishes
+    (potentially hours later, see #9027). They must instead be flushed right after
+    the submission, while no status update is sent before the result is known.
+    """
+    mocker.patch("DIRAC.WorkloadManagementSystem.Agent.JobAgent.AgentModule.__init__")
+    mocker.patch(
+        "DIRAC.WorkloadManagementSystem.Agent.JobAgent.JobAgent._sendFailoverRequest", return_value=S_OK()
+    )
+    mockSetJobParameters = mocker.patch(
+        "DIRAC.WorkloadManagementSystem.Client.JobStateUpdateClient.JobStateUpdateClient.setJobParameters",
+        return_value=S_OK(),
+    )
+
+    jobAgent = JobAgent("JobAgent", "Test")
+    jobAgent.log = gLogger.getSubLogger("JobAgent")
+    jobAgent._initializeComputingElement("Pool")
+    assert jobAgent.computingElement.ceParameters.get("AsyncSubmission") is True
+
+    jobID = "123"
+    jobAgent.jobs[jobID] = {}
+    jobAgent.jobs[jobID]["JobReport"] = JobReport(jobID)
+    jobAgent.jobs[jobID]["TaskID"] = 0
+
+    # Start-time parameters, as buffered by execute() with sendFlag=False
+    jobReport = jobAgent.jobs[jobID]["JobReport"]
+    jobReport.setJobParameter(par_name="GridCE", par_value="TestCE", sendFlag=False)
+    jobReport.setJobParameter(par_name="CEQueue", par_value="TestQueue", sendFlag=False)
+    jobReport.setJobStatus(minorStatus="Submitting To CE", sendFlag=False)
+
+    # The job is still running: no result in taskResults yet, exactly as right
+    # after an asynchronous submission to the PoolCE
+    assert jobAgent.computingElement.taskResults == {}
+
+    # The flush performed by execute() once the job has been committed to the CE
+    res = jobReport.sendStoredJobParameters()
+    assert res["OK"], res
+
+    # The buffered parameters have been sent...
+    mockSetJobParameters.assert_called_once_with(int(jobID), [("GridCE", "TestCE"), ("CEQueue", "TestQueue")])
+    assert jobReport.jobParameters == []
+    # ...while the status update has been left in the cache, to be sent only once
+    # the job result is known
+    assert len(jobReport.jobStatusInfo) == 1
+    # ...and no status has been sent at all so far
+    mockSetJobStatus = mocker.patch(
+        "DIRAC.WorkloadManagementSystem.Client.JobStateUpdateClient.JobStateUpdateClient.setJobStatusBulk",
+        return_value=S_OK(),
+    )
+    mockSetJobStatus.assert_not_called()
+
+    # Now the job finishes with a submission failure: the result lands in taskResults
+    jobAgent.computingElement.taskResults[0] = S_ERROR("inner CE submission error")
+    mock_rescheduleFailedJob = MagicMock()
+    jobAgent._rescheduleFailedJob = mock_rescheduleFailedJob
+
+    result = jobAgent._checkSubmittedJobs()
+    assert result["OK"], result
+    assert result["Value"] == (["inner CE submission error"], [])
+    mock_rescheduleFailedJob.assert_called_once_with(jobID, "inner CE submission error")
+    assert jobAgent.jobs == {}
+
+    # The failure status is sent with the ErrorMessage parameter, and no status
+    # has leaked before the result was known
+    statusCalls = mockSetJobParameters.call_args_list
+    assert len(statusCalls) == 2, statusCalls
+    assert statusCalls[1][0][1] == [("ErrorMessage", "Pool CE Submission Error")]
