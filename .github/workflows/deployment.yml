@@ -245,6 +245,7 @@ jobs:
         uses: conda-forge/release@0504e9f589e758dc0c4e053880639327b3d9e9f4  # v2026.12.8
         with:
           feedstock: dirac-grid-feedstock
+          feedstock-branch: v8.0.x
           version: ${{ needs.deploy-pypi.outputs.conda-forge-version }}
           github-token: ${{ secrets.CONDA_FORGE_PAT }}
           github-token-for-fork: ${{ secrets.CONDA_FORGE_FORK_PAT }}
