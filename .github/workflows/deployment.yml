@@ -266,7 +266,7 @@ jobs:
     environment: conda-forge
     steps:
       - name: Update the dirac-grid feedstock
-        uses: conda-forge/release@45b05fddc6addd06d5f982ebe0a88378ec44de92  # v2026.9.15
+        uses: conda-forge/release@0504e9f589e758dc0c4e053880639327b3d9e9f4  # v2026.12.8
         with:
           feedstock: dirac-grid-feedstock
           version: ${{ needs.deploy-pypi.outputs.conda-forge-version }}
