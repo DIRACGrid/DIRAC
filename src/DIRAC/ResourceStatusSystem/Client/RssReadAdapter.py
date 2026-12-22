@@ -9,12 +9,24 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from DIRACCommon.Core.Utilities.ReturnValues import S_ERROR, S_OK, DErrorReturnType, DOKReturnType
 from diracx.client.models import (
     SiteStatus,
 )
 
 from DIRAC.Core.Security.DiracX import DiracXClient
+from DIRAC.Core.Utilities.ReturnValues import S_ERROR, S_OK, DErrorReturnType, DOKReturnType
+
+# Map of resource element type to the diracx client method that returns its statuses
+RESOURCE_CLIENT_CALLS = {
+    "StorageElement": "get_storage_status",
+    "ComputingElement": "get_compute_status",
+    "FTS": "get_fts_status",
+}
+
+
+def _to_legacy_status(value) -> str:
+    """Translate a single diracx status value to its legacy "Active"/"Banned" string."""
+    return "Active" if value.additional_properties["allowed"] else "Banned"
 
 
 def translate_resource_status(
@@ -45,13 +57,12 @@ def translate_resource_status(
     legacy_format = []
     for name, status in response.items():
         for status_type, field_name in status_fields.items():
-            value = getattr(status, field_name)
             legacy_format.append(
                 (
                     name,
                     element_type,
                     status_type,
-                    "Active" if value.additional_properties["allowed"] else "Banned",
+                    _to_legacy_status(getattr(status, field_name)),
                     None,  # TODO include the vo in the DiracX RSS API
                 )
             )
@@ -61,16 +72,20 @@ def translate_resource_status(
 def translate_site_status(response: dict[str, SiteStatus]) -> DOKReturnType[list[tuple]] | DErrorReturnType:
     """Translate site status from diracx format to legacy format.
 
+    Sites are VO-agnostic in the legacy cache: every site is keyed with
+    ``VO="all"`` (see ``SiteStatus.getSiteStatuses``), so rows are the legacy
+    3-tuples ``(name, status, "all")``.
+
     Args:
         response: Dictionary of site names to SiteStatus
 
     Returns:
-        List of tuples in legacy format: (site, status)
+        List of tuples in legacy format: (site, status, "all")
 
     """
     legacy_format = []
     for name, status in response.items():
-        legacy_format.append((name, "Active" if status.all.additional_properties["allowed"] else "Banned"))
+        legacy_format.append((name, _to_legacy_status(status.all), "all"))
     return S_OK(legacy_format)
 
 
@@ -81,10 +96,11 @@ def get_statuses(
 
     Args:
         client: DiracXClient instance used to get statuses
-        element: The type of element for which to get statuses ("Site" or "Resource")
+        element: The kind of status to get: "Site" or "Resource"
 
     Returns:
-        List of tuples in legacy format: (site, status) or (name, element_type, status_type, status, vo)
+        List of tuples in legacy format: (site, status, "all") or
+        (name, element_type, status_type, status, vo)
 
     """
     if element == "Site":
@@ -96,34 +112,16 @@ def get_statuses(
         if not translated["OK"]:
             return translated
         return S_OK(translated["Value"])
-    else:
-        status: list[tuple] = []
-        # Storage elements
+
+    status: list[tuple] = []
+    for element_type, method_name in RESOURCE_CLIENT_CALLS.items():
         try:
-            response = client.rss.get_storage_status()
+            response = getattr(client.rss, method_name)()
         except Exception as e:
-            return S_ERROR(f"Could not get storage elements statuses: {e}")
-        translated = translate_resource_status(response, "StorageElement")
-        if not translated["OK"]:
-            return translated
-        status.extend(translated["Value"])
-        # Computing Elements
-        try:
-            response = client.rss.get_compute_status()
-        except Exception as e:
-            return S_ERROR(f"Could not get computing elements statuses: {e}")
-        translated = translate_resource_status(response, "ComputingElement")
-        if not translated["OK"]:
-            return translated
-        status.extend(translated["Value"])
-        # FTS
-        try:
-            response = client.rss.get_fts_status()
-        except Exception as e:
-            return S_ERROR(f"Could not get fts statuses: {e}")
-        translated = translate_resource_status(response, "FTS")
+            return S_ERROR(f"Could not get {element_type} statuses: {e}")
+        translated = translate_resource_status(response, element_type)
         if not translated["OK"]:
             return translated
         status.extend(translated["Value"])
 
-        return S_OK(status)
+    return S_OK(status)
