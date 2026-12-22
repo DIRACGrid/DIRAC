@@ -211,7 +211,7 @@ services:
       nofile: 8192
     pull_policy: always
     healthcheck:
-      test: ["CMD", "ls ${CVMFS_DIR} > /tmp/health.log 2>&1;"]
+      test: ["CMD", "sh", "-c", "ls ${CVMFS_DIR} > /tmp/health.log 2>&1;"]
       timeout: 20s
       retries: 10
       start_period: 60s
@@ -272,17 +272,17 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      diracx-wait-for-db:
+        condition: service_completed_successfully
     environment:
       - DIRACX_DB_URL_AUTHDB=mysql+aiomysql://Dirac:Dirac@mysql/DiracXAuthDB
       - DIRACX_DB_URL_TASKDB=mysql+aiomysql://Dirac:Dirac@mysql/DiracXTaskDB
-      # DiracX requires a URL for every registered DB, but the schemas of the
-      # DBs shared with DIRAC are created by DIRAC: initialise them in memory
-      - 'DIRACX_DB_URL_JOBDB=sqlite+aiosqlite:///:memory:'
-      - 'DIRACX_DB_URL_JOBLOGGINGDB=sqlite+aiosqlite:///:memory:'
-      - 'DIRACX_DB_URL_SANDBOXMETADATADB=sqlite+aiosqlite:///:memory:'
-      - 'DIRACX_DB_URL_PILOTAGENTSDB=sqlite+aiosqlite:///:memory:'
-      - 'DIRACX_DB_URL_TASKQUEUEDB=sqlite+aiosqlite:///:memory:'
-      - 'DIRACX_DB_URL_RESOURCESTATUSDB=sqlite+aiosqlite:///:memory:'
+      - DIRACX_DB_URL_JOBDB=mysql+aiomysql://Dirac:Dirac@mysql/JobDB
+      - DIRACX_DB_URL_JOBLOGGINGDB=mysql+aiomysql://Dirac:Dirac@mysql/JobLoggingDB
+      - DIRACX_DB_URL_SANDBOXMETADATADB=mysql+aiomysql://Dirac:Dirac@mysql/SandboxMetadataDB
+      - DIRACX_DB_URL_PILOTAGENTSDB=mysql+aiomysql://Dirac:Dirac@mysql/PilotAgentsDB
+      - DIRACX_DB_URL_TASKQUEUEDB=mysql+aiomysql://Dirac:Dirac@mysql/TaskQueueDB
+      - DIRACX_DB_URL_RESOURCESTATUSDB=mysql+aiomysql://Dirac:Dirac@mysql/ResourceStatusDB
     entrypoint: |
       /entrypoint.sh bash -xc 'python3 -c "
       import pymysql
@@ -331,8 +331,6 @@ services:
       - 8000:8000
     depends_on:
       diracx-init-db:
-        condition: service_completed_successfully
-      diracx-wait-for-db:
         condition: service_completed_successfully
       s3-direct:
         condition: service_healthy
