@@ -99,6 +99,7 @@ class TransformationManagerHandlerMixin:
         addFiles=True,
         inputMetaQuery=None,
         outputMetaQuery=None,
+        transformationFamily=0,
     ):
         credDict = self.getRemoteCredentials()
         author = credDict.get("username")
@@ -129,6 +130,7 @@ class TransformationManagerHandlerMixin:
             addFiles=addFiles,
             inputMetaQuery=inputMetaQuery,
             outputMetaQuery=outputMetaQuery,
+            transformationFamily=transformationFamily,
         )
         if not res["OK"]:
             return res

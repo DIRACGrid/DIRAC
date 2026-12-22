@@ -542,6 +542,11 @@ class Transformation(API):
             gLogger.info("Will attempt to create transformation with the following parameters")
             self._prettyPrint(self.paramValues)
 
+        # Only pass the family when one is set, so that extensions overriding
+        # TransformationClient.addTransformation without it keep working
+        extraKwargs = {}
+        if self.paramValues.get("TransformationFamily"):
+            extraKwargs["transformationFamily"] = self.paramValues["TransformationFamily"]
         res = self.transClient.addTransformation(
             self.paramValues["TransformationName"],
             self.paramValues["Description"],
@@ -559,6 +564,7 @@ class Transformation(API):
             addFiles=addFiles,
             inputMetaQuery=self.inputMetaQuery,
             outputMetaQuery=self.outputMetaQuery,
+            **extraKwargs,
         )
         if not res["OK"]:
             if printOutput:
