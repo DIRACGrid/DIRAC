@@ -29,6 +29,16 @@ from DIRAC.WorkloadManagementSystem.Client.JobMonitoringClient import JobMonitor
 from DIRAC.WorkloadManagementSystem.Client.JobStateUpdateClient import JobStateUpdateClient
 from DIRAC.WorkloadManagementSystem.Utilities.JobStatusUtility import JobStatusUtility
 
+# States of a job which is (again) on its way to being matched
+_STATES_BEFORE_MATCHING = (
+    JobStatus.RESCHEDULED,
+    JobStatus.RECEIVED,
+    JobStatus.SCOUTING,
+    JobStatus.CHECKING,
+    JobStatus.STAGING,
+    JobStatus.WAITING,
+)
+
 
 @createClient("RequestManagement/ReqManager")
 class ReqClient(Client):
@@ -379,6 +389,16 @@ class ReqClient(Client):
                         "finalizeRequest: Unexpected jobMinorStatus", "for %d (got %s)" % (jobID, jobMinorStatus)
                     )
                     return S_ERROR("Unexpected jobMinorStatus")
+
+            if not newJobStatus and jobStatus in _STATES_BEFORE_MATCHING:
+                # The job was rescheduled since the request was created. The minor status must be left
+                # alone: for Checking jobs it is the next optimizer to run, and the optimizers discard
+                # their result if it changes in the meantime
+                self.log.info(
+                    "finalizeRequest: Not updating job minor status",
+                    "for %d as it is %s/%s" % (jobID, jobStatus, jobMinorStatus),
+                )
+                return S_OK("")
 
             if newJobStatus:
                 self.log.info(

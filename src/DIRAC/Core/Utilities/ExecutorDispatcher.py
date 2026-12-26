@@ -662,6 +662,9 @@ class ExecutorDispatcher:
         if not result["OK"]:
             # Fill the executor
             self.__sendTaskToExecutor(eId)
+            # Remove the task: it is neither queued, frozen nor in an executor, so if it stayed
+            # known it would never be dispatched again nor could it be added again
+            self.removeTask(taskId)
             return result
         try:
             self.__tasks[taskId].taskObj = taskObj
