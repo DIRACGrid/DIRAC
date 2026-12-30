@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import MagicMock, patch
-from DIRAC.Resources.Catalog.RucioFileCatalogClient import RucioFileCatalogClient, get_scope
+from DIRAC.Resources.Catalog.RucioFileCatalogClient import DataIdentifierNotFound, RucioFileCatalogClient, get_scope
 
 
 class TestRucioFileCatalogClient(unittest.TestCase):
@@ -41,6 +41,23 @@ class TestRucioFileCatalogClient(unittest.TestCase):
         mock_get_scope.assert_called_once_with(
             "atlas.file", scopes=["test_scope"], default_extract=self.client.scopeExtractAlg
         )
+
+    @patch("DIRAC.Resources.Catalog.RucioFileCatalogClient.get_scope", return_value="atlas")
+    def test_exists_returns_the_lfn(self, _mock_get_scope):
+        """DataManager.putAndRegister compares the value with the LFN"""
+
+        def get_did(_scope, name):
+            if name == "/vo/missing":
+                raise DataIdentifierNotFound()
+            return {"type": "FILE"}
+
+        self.client.client.get_did.side_effect = get_did
+
+        result = self.client.exists({"/vo/file": "some-guid", "/vo/missing": "other-guid"})
+
+        self.assertTrue(result["OK"])
+        self.assertEqual(result["Value"]["Successful"], {"/vo/file": "/vo/file", "/vo/missing": False})
+        self.assertEqual(result["Value"]["Failed"], {})
 
     def test_transform_DIRAC_operator_to_Rucio(self):
         DIRAC_dict = {"key1": "value1", "key2": {">": 10}, "key3": {"=": 10}}

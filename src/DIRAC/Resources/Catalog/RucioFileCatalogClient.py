@@ -407,13 +407,16 @@ class RucioFileCatalogClient(FileCatalogClientBase):
 
     @checkCatalogArguments
     def exists(self, lfns):
-        """Check if the path exists"""
+        """Check if the path exists
+
+        As in the other catalogs, the value is the LFN itself if it exists, and False if not.
+        """
         result = {"OK": True, "Value": {"Successful": {}, "Failed": {}}}
         for lfn in lfns:
             try:
                 did = self.__getDidsFromLfn(lfn)
                 self.client.get_did(did["scope"], did["name"])
-                exists = True
+                exists = lfn
             except DataIdentifierNotFound:
                 exists = False
             except Exception as err:
